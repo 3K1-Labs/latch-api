@@ -33,6 +33,7 @@ import (
 	"github.com/latch/backend/internal/deployment"
 	"github.com/latch/backend/internal/deploynet"
 	"github.com/latch/backend/internal/service"
+	"github.com/latch/backend/internal/service/webapp"
 	"github.com/latch/backend/internal/store"
 )
 
@@ -90,11 +91,15 @@ func main() {
 	// Store layer — wrap the pgx pool with a database/sql adapter for sqlc
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
-	r, cleanupSvc := newRouter(cfg, pool, sqlDB, redisClient)
+	r, jobs := newRouter(cfg, pool, sqlDB, redisClient)
 
 	// Background retention sweep. Stops when ctx is cancelled on shutdown.
 	if cfg.CleanupEnabled {
-		go runCleanupScheduler(ctx, cleanupSvc, cfg.CleanupInterval)
+		go runCleanupScheduler(ctx, jobs.cleanup, cfg.CleanupInterval)
+	}
+	// Keeps webapp.context_rules in step with on-chain rule events.
+	if cfg.ContextRuleSyncEnabled {
+		go runContextRuleSync(ctx, jobs.contextRuleSync, cfg.ContextRuleSyncInterval)
 	}
 
 	srv := &http.Server{
@@ -150,6 +155,31 @@ func runCleanupScheduler(ctx context.Context, svc *service.CleanupService, inter
 				"cosign_requests", res.CosignRequests,
 				"wck_bundles", res.WCKBundles,
 				"wallet_memberships", res.WalletMemberships)
+		}
+	}
+}
+
+// runContextRuleSync applies rule events every interval until ctx is
+// cancelled. A failed sweep leaves the cursor where it was and is retried in
+// full on the next tick.
+func runContextRuleSync(ctx context.Context, sync *webapp.ContextRuleSync, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, interval)
+			res, err := sync.Run(runCtx)
+			cancel()
+			if err != nil {
+				slog.Error("context rule sync failed", "fromLedger", res.FromLedger, "events", res.Events, "reindexed", res.Reindexed, "err", err)
+				continue
+			}
+			if res.Reindexed > 0 {
+				slog.Info("context rule sync applied", "fromLedger", res.FromLedger, "toLedger", res.ToLedger, "events", res.Events, "reindexed", res.Reindexed)
+			}
 		}
 	}
 }

@@ -329,6 +329,24 @@ func TestWebAuthnSignerKeys_AllRulesMissing(t *testing.T) {
 	require.ErrorIs(t, err, ErrNoWebAuthnSigner)
 }
 
+// A passkey's rule can sit far above the live count once many rules have
+// been removed (ids are never reused). The old count+8 limit stopped at id 9
+// here and reported no signer.
+func TestWebAuthnSignerKeys_RuleBeyondManyGaps(t *testing.T) {
+	results := []*SimulateResult{u32Result(t, 1)}
+	for i := 0; i < 20; i++ {
+		results = append(results, &SimulateResult{Error: "#3000"})
+	}
+	results = append(results, &SimulateResult{Results: []SimResultEntry{{XDR: fixtureContextRuleXDR}}})
+	sim := &fakeSimulator{results: results}
+	r := NewSorobanWebAuthnSignerReader(sim)
+
+	keys, err := r.WebAuthnSignerKeys(context.Background(), testContractWallet, "http://rpc")
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	assert.Equal(t, 22, sim.calls, "count + 20 gaps + the rule at id 20, then stop")
+}
+
 func TestWebAuthnSignerKeys_BadContractAddress(t *testing.T) {
 	r := NewSorobanWebAuthnSignerReader(&fakeSimulator{})
 	_, err := r.WebAuthnSignerKeys(context.Background(), "not-a-contract", "http://rpc")

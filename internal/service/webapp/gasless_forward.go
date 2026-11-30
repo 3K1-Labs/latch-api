@@ -358,12 +358,21 @@ func forwardSpend(args []xdr.ScVal) (token string, amount *big.Int, ok bool) {
 
 // resolveSignerRule finds the context rule the signer signs calls on
 // contract against, and whether that rule really lets this signer
-// authorize them. Mirrors BuildSend's rule choice: a passkey identified by
-// keyDataHex must be listed in the rule; other signers take the contract's
-// rule (or Default) and are checked against its signers when known.
+// authorize them. A passkey identified by keyDataHex, or a delegated
+// signer, must be listed in the rule it gets, so two rules on the same
+// contract with different signers can't be confused. An ed25519 signer's
+// key isn't known here, so it takes the contract's rule (or Default) and is
+// checked against that rule's verifier.
 func (s *TransactionService) resolveSignerRule(ctx context.Context, wallet, signerType, signerG, keyDataHex, contract string) (uint32, bool, error) {
 	if signerType == "passkey" && keyDataHex != "" {
-		id, _, ok, err := s.contextRules.FindRuleForSigner(ctx, wallet, s.webauthnVerifierAddress, keyDataHex, contract)
+		id, _, ok, err := s.contextRules.FindRuleForSigner(ctx, wallet, externalSignerRef(s.webauthnVerifierAddress, keyDataHex), contract)
+		return id, ok, err
+	}
+	if signerType == "delegated" {
+		if signerG == "" {
+			return 0, false, nil
+		}
+		id, _, ok, err := s.contextRules.FindRuleForSigner(ctx, wallet, delegatedSignerRef(signerG), contract)
 		return id, ok, err
 	}
 	id, discovery, err := s.contextRules.DiscoverContextRule(ctx, wallet, contract)
@@ -375,8 +384,6 @@ func (s *TransactionService) resolveSignerRule(ctx context.Context, wallet, sign
 		return 0, false, err
 	}
 	switch signerType {
-	case "delegated":
-		return id, signerG != "" && ruleAuthorizesSigner(rule, signerType, "", signerG), nil
 	case "ed25519":
 		return id, ruleAuthorizesSigner(rule, signerType, s.ed25519VerifierAddress, ""), nil
 	default:

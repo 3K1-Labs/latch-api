@@ -221,3 +221,13 @@ The bundler is a single Stellar account, so it can source one pending transactio
 - `GASLESS_TIMEOUT_SEC` — budget for one submission, including waiting for its outcome (default `25`; stays under the global 30s request timeout)
 
 WCK-bundle and membership retention default high on purpose — they're discovery/bootstrap state a slow-to-join member still needs; set to `0` to disable that sweep entirely. The cosign sweep is the high-churn one that matters.
+
+### Context rules (policy registry + rule index)
+
+Context rules on chain are the source of truth; `webapp.context_rules` is an index of them for the accounts latch-api serves. `ContextRuleIndexer.IndexAccount` (`internal/service/webapp/context_rule_index.go`) re-reads an account's rules and rewrites its rows in one transaction, marking rules no longer on chain `removed` only after a complete, non-empty read. It runs after every `SmartAccountService.Deploy` (in the background), from the event sync below, and from `go run ./cmd/backfill-context-rules` (run once per network after migration 000034; idempotent). The sync (`ContextRuleSync`) follows `context_rule_*`, `signer_*` and `policy_*` events, re-indexes each affected known account, and only advances its cursor (`webapp.context_rule_sync`) once every re-index succeeded. With no cursor yet it starts at the latest ledger; history before that is the backfill's job.
+
+Policy addresses feed `PolicyRegistry`, which classifies a rule's policies (and so its `purpose`); an unset one is simply unknown. Each must be a contract address and no two may share one, or startup fails.
+
+- `THRESHOLD_POLICY_ADDRESS`, `WEIGHTED_THRESHOLD_POLICY_ADDRESS`, `SESSION_POLICY_ADDRESS`, `SPENDING_LIMIT_POLICY_ADDRESS` — deployed policy contracts for this network (default unset)
+- `CONTEXT_RULE_SYNC_ENABLED` — run the event sync (default `true`)
+- `CONTEXT_RULE_SYNC_INTERVAL_SEC` — seconds between sync sweeps (default `60`)

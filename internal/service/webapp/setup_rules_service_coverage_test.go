@@ -325,6 +325,7 @@ func TestSetupSwapRules_DelegatedAlreadyConfigured(t *testing.T) {
 	contextRules := newContextRulesService(t,
 		scU32(1), buildTestRuleScVal("default", true, "", externalSignerScVal(t, testContractAddress(t), []byte{0xaa}), delegatedSignerScVal(t, signerKp.Address())),
 		buildTestRuleScVal("default", true, "", externalSignerScVal(t, testContractAddress(t), []byte{0xaa}), delegatedSignerScVal(t, signerKp.Address())),
+		scU32(1), buildTestRuleScVal("default", true, "", delegatedSignerScVal(t, signerKp.Address())), // FindRuleForSigner
 	)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
@@ -365,6 +366,7 @@ func TestSetupSwapRules_DecodeKeyDataErr(t *testing.T) {
 	contextRules := newContextRulesService(t,
 		scU32(1), buildTestRuleScVal("default", true, ""),
 		buildTestRuleScVal("default", true, ""),
+		scU32(1), buildTestRuleScVal("default", true, ""), // FindRuleForSigner
 	)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
@@ -424,6 +426,7 @@ func TestSetupSwapRules_DelegatedBadGAddressScVal(t *testing.T) {
 	contextRules := newContextRulesService(t,
 		scU32(1), buildTestRuleScVal("default", true, ""),
 		buildTestRuleScVal("default", true, ""),
+		scU32(1), buildTestRuleScVal("default", true, ""), // FindRuleForSigner
 	)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
@@ -443,6 +446,7 @@ func TestSetupSwapRules_UnsupportedSignerType(t *testing.T) {
 	contextRules := newContextRulesService(t,
 		scU32(1), buildTestRuleScVal("default", true, ""),
 		buildTestRuleScVal("default", true, ""),
+		scU32(1), buildTestRuleScVal("default", true, ""), // FindRuleForSigner
 	)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
@@ -462,6 +466,7 @@ func TestSetupSwapRules_BuildSetupAuthTransactionErr(t *testing.T) {
 	contextRules := newContextRulesService(t,
 		scU32(1), buildTestRuleScVal("default", true, ""),
 		buildTestRuleScVal("default", true, ""),
+		scU32(1), buildTestRuleScVal("default", true, ""), // FindRuleForSigner
 	)
 	rpc := &fakeSorobanRPC{
 		sequenceFn: func(ctx context.Context, rpcURL, address string) (int64, error) { return 0, errors.New("rpc down") },

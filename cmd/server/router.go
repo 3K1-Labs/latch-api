@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -28,10 +29,16 @@ type pinger interface {
 	Ping(ctx context.Context) error
 }
 
+// backgroundJobs are the services main schedules after building the router.
+type backgroundJobs struct {
+	cleanup         *service.CleanupService
+	contextRuleSync *webapp.ContextRuleSync
+}
+
 // newRouter builds every service and handler for cfg and registers the
 // routes. It does no I/O of its own: main checks the database, Redis and RPC
 // before calling it, so tests can build the router without either.
-func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redis.Client) (*gin.Engine, *service.CleanupService) {
+func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redis.Client) (*gin.Engine, backgroundJobs) {
 	isProd := strings.EqualFold(cfg.AppEnv, "production")
 
 	queries := db.New(sqlDB)
@@ -76,6 +83,18 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	webappWebauthnSvc := webapp.NewWebAuthnService(sqlDB, queries)
 	webappAccountsSvc := webapp.NewAccountsService(queries)
 	webappContextRulesSvc := webapp.NewContextRulesService(sorobanSvc, cfg.SorobanRPCURL)
+	// Addresses are validated by config.Load, so an error here is a bug.
+	policyRegistry, err := webapp.NewPolicyRegistry(map[webapp.PolicyKind]string{
+		webapp.PolicyThreshold:         cfg.ThresholdPolicyAddress,
+		webapp.PolicyWeightedThreshold: cfg.WeightedThresholdPolicyAddress,
+		webapp.PolicySession:           cfg.SessionPolicyAddress,
+		webapp.PolicySpendingLimit:     cfg.SpendingLimitPolicyAddress,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("policy registry: %v", err))
+	}
+	contextRuleIndexer := webapp.NewContextRuleIndexer(webappContextRulesSvc, sqlDB, queries, policyRegistry)
+	contextRuleSync := webapp.NewContextRuleSync(sorobanSvc, cfg.SorobanRPCURL, queries, contextRuleIndexer)
 	webappBalancesSvc := webapp.NewBalancesService(sorobanSvc, cfg.SorobanRPCURL)
 
 	// Sign-payload, on-ramp, backup-passkey, and the counter demo are all
@@ -133,6 +152,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 			webappSmartAccountSvc = webapp.NewSmartAccountService(
 				sorobanSvc, bundlerSvc, queries,
 				cfg.SorobanRPCURL, cfg.WebAppNetworkPassphrase, cfg.WebAppFactoryAddress, gaslessSvc,
+				contextRuleIndexer,
 			)
 			webappTransactionSvc = webapp.NewTransactionService(
 				sorobanSvc, bundlerSvc, webappContextRulesSvc,
@@ -612,5 +632,5 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		webappNotificationsGroup.POST("/:id/read", webappNotificationHandler.MarkRead)
 	}
 
-	return r, cleanupSvc
+	return r, backgroundJobs{cleanup: cleanupSvc, contextRuleSync: contextRuleSync}
 }

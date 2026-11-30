@@ -157,7 +157,7 @@ func (s *SorobanService) GetLatestLedger(ctx context.Context, rpcURL string) (in
 type GetEventsParams struct {
 	StartLedger int64           `json:"startLedger"`
 	Filters     []EventFilter   `json:"filters"`
-	Pagination  eventPagination `json:"pagination"`
+	Pagination  EventPagination `json:"pagination"`
 }
 
 type EventFilter struct {
@@ -166,7 +166,8 @@ type EventFilter struct {
 	Topics      [][]string `json:"topics"` // each row is a topic matcher; rows are OR'd
 }
 
-type eventPagination struct {
+// EventPagination bounds one getEvents page.
+type EventPagination struct {
 	Limit int `json:"limit"`
 }
 

@@ -167,6 +167,31 @@ type WebappAuditLog struct {
 	CreatedAt time.Time             `json:"created_at"`
 }
 
+type WebappContextRule struct {
+	ID                  uuid.UUID       `json:"id"`
+	SmartAccountAddress string          `json:"smart_account_address"`
+	RuleID              sql.NullInt64   `json:"rule_id"`
+	Purpose             string          `json:"purpose"`
+	ScopeKind           string          `json:"scope_kind"`
+	ScopeTarget         sql.NullString  `json:"scope_target"`
+	Name                string          `json:"name"`
+	ValidUntilLedger    sql.NullInt64   `json:"valid_until_ledger"`
+	Signers             json.RawMessage `json:"signers"`
+	Policies            json.RawMessage `json:"policies"`
+	Status              string          `json:"status"`
+	CreatedTxHash       sql.NullString  `json:"created_tx_hash"`
+	RemovedTxHash       sql.NullString  `json:"removed_tx_hash"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+}
+
+type WebappContextRuleSync struct {
+	ID         bool      `json:"id"`
+	LastLedger int64     `json:"last_ledger"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
 type WebappMultisigAccount struct {
 	ID                  uuid.UUID `json:"id"`
 	UserID              uuid.UUID `json:"user_id"`

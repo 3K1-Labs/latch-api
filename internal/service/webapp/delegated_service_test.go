@@ -29,7 +29,7 @@ func newTestDelegatedSmartAccountService(t *testing.T, rpc sorobanRPC) *SmartAcc
 	require.NoError(t, err)
 
 	factoryAddr := testContractAddress(t)
-	return NewSmartAccountService(rpc, bundlerSvc, q, "https://rpc.example.com", testPassphrase, factoryAddr, nil)
+	return NewSmartAccountService(rpc, bundlerSvc, q, "https://rpc.example.com", testPassphrase, factoryAddr, nil, nil)
 }
 
 // stubHorizonAndFriendbot points horizonTestnetURL/friendbotURL at ts for
@@ -77,7 +77,7 @@ func TestQueryDelegated_NotDeployed(t *testing.T) {
 	require.NoError(t, err)
 	bundlerSvc, err := NewBundlerService(bundlerKp.Seed(), "")
 	require.NoError(t, err)
-	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, nil)
+	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, nil, nil)
 
 	address, deployed, err := svc.QueryDelegated(context.Background(), testGAddress)
 	require.NoError(t, err)
@@ -110,7 +110,7 @@ func TestDeployDelegated_AlreadyDeployed(t *testing.T) {
 	require.NoError(t, err)
 	bundlerSvc, err := NewBundlerService(bundlerKp.Seed(), "")
 	require.NoError(t, err)
-	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, nil)
+	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, nil, nil)
 
 	// Account already exists on horizon — friendbot must not be called.
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -148,7 +148,7 @@ func TestDeployDelegated_FundsViaFriendbotThenDeploys(t *testing.T) {
 	require.NoError(t, err)
 	bundlerSvc, err := NewBundlerService(bundlerKp.Seed(), "")
 	require.NoError(t, err)
-	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, g)
+	svc := NewSmartAccountService(rpc, bundlerSvc, db.New(sqlDB), "https://rpc.example.com", testPassphrase, factoryAddr, g, nil)
 
 	var friendbotCalled bool
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

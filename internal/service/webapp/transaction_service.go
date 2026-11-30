@@ -149,7 +149,7 @@ func (s *TransactionService) BuildSend(ctx context.Context, in BuildSendInput, c
 	var contextRuleID uint32
 	var discovery ContextRuleDiscovery
 	if in.SignerType == "passkey" && in.KeyDataHex != "" {
-		ruleID, ruleDiscovery, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, s.webauthnVerifierAddress, in.KeyDataHex, asset.ContractID)
+		ruleID, ruleDiscovery, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, externalSignerRef(s.webauthnVerifierAddress, in.KeyDataHex), asset.ContractID)
 		if err != nil {
 			return BuildSendResult{}, fmt.Errorf("find rule for signer: %w", err)
 		}
@@ -684,7 +684,7 @@ func (s *TransactionService) PrepareSign(ctx context.Context, in PrepareSignInpu
 	var discovery ContextRuleDiscovery
 	var rule ContextRuleSummary
 	if in.SignerType == "passkey" && in.KeyDataHex != "" {
-		ruleID, ruleDiscovery, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, s.webauthnVerifierAddress, in.KeyDataHex, "")
+		ruleID, ruleDiscovery, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, externalSignerRef(s.webauthnVerifierAddress, in.KeyDataHex), "")
 		if err != nil {
 			return PrepareSignResult{}, fmt.Errorf("find rule for signer: %w", err)
 		}
