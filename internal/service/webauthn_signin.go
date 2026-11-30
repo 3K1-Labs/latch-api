@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"strings"
 
@@ -77,12 +78,11 @@ func (r *SorobanWebAuthnSignerReader) WebAuthnSignerKeys(ctx context.Context, wa
 
 	seen := map[string]struct{}{}
 	var keys [][]byte
+	// Ids are never reused and removal decrements the count, so live rules
+	// can sit well above id count-1: keep scanning until count live rules
+	// are found, bounded only by maxContextRuleScan.
 	found := 0
-	limit := count + 8
-	if limit > maxContextRuleScan {
-		limit = maxContextRuleScan
-	}
-	for id := 0; id < limit && found < count; id++ {
+	for id := 0; id < maxContextRuleScan && found < count; id++ {
 		idVal := xdr.Uint32(id)
 		ruleVal, ok, err := r.simulateRead(ctx, rpcURL, wallet, "get_context_rule", xdr.ScVec{
 			{Type: xdr.ScValTypeScvU32, U32: &idVal},
@@ -102,6 +102,10 @@ func (r *SorobanWebAuthnSignerReader) WebAuthnSignerKeys(ctx context.Context, wa
 			seen[h] = struct{}{}
 			keys = append(keys, k)
 		}
+	}
+	if found < count {
+		slog.Warn("context rule scan reached its cap before finding every live rule",
+			"wallet", wallet, "liveRules", count, "found", found, "scanCap", maxContextRuleScan)
 	}
 	if len(keys) == 0 {
 		return nil, ErrNoWebAuthnSigner

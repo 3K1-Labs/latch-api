@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,9 +56,11 @@ type SmartAccountService struct {
 	networkPassphrase string
 	factoryAddress    string
 	gasless           gaslessSubmitter
+	// indexer records a newly deployed account's rules; nil skips indexing.
+	indexer accountIndexer
 }
 
-func NewSmartAccountService(soroban sorobanRPC, bundler *BundlerService, q *db.Queries, rpcURL, networkPassphrase, factoryAddress string, gasless gaslessSubmitter) *SmartAccountService {
+func NewSmartAccountService(soroban sorobanRPC, bundler *BundlerService, q *db.Queries, rpcURL, networkPassphrase, factoryAddress string, gasless gaslessSubmitter, indexer accountIndexer) *SmartAccountService {
 	return &SmartAccountService{
 		soroban:           soroban,
 		bundler:           bundler,
@@ -66,6 +69,7 @@ func NewSmartAccountService(soroban sorobanRPC, bundler *BundlerService, q *db.Q
 		networkPassphrase: networkPassphrase,
 		factoryAddress:    factoryAddress,
 		gasless:           gasless,
+		indexer:           indexer,
 	}
 }
 
@@ -231,7 +235,34 @@ func (s *SmartAccountService) Deploy(ctx context.Context, params xdr.ScVal, pred
 	if actualAddress != predictedAddress {
 		return "", false, fmt.Errorf("deterministic address mismatch: predicted=%s actual=%s", predictedAddress, actualAddress)
 	}
+	s.indexInBackground(actualAddress)
 	return actualAddress, false, nil
+}
+
+// indexDeployTimeout bounds the background index of a new account.
+const indexDeployTimeout = 20 * time.Second
+
+// indexInBackground records a newly deployed account's rule 0 in the rule
+// index without holding up (or failing) wallet creation. It runs detached
+// from the request, which may finish first, under its own deadline. Delegated
+// and ed25519 accounts appear in no other table, so this is what makes the
+// rule sync follow them.
+func (s *SmartAccountService) indexInBackground(account string) {
+	if s.indexer == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("panic indexing context rules after deploy", "smartAccountAddress", account, "panic", r)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), indexDeployTimeout)
+		defer cancel()
+		if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
+			slog.Error("index context rules after deploy", "smartAccountAddress", account, "err", err)
+		}
+	}()
 }
 
 // pollDeployResult waits for txHash — the gasless service's fee-bump hash —

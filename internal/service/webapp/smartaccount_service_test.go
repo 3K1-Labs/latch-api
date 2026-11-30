@@ -205,7 +205,7 @@ func newTestSmartAccountServiceWithGasless(t *testing.T, rpc sorobanRPC, g gasle
 	q := db.New(sqlDB)
 
 	factoryAddr := testContractAddress(t)
-	svc := NewSmartAccountService(rpc, bundlerSvc, q, "https://rpc.example.com", "Test SDF Network ; September 2015", factoryAddr, g)
+	svc := NewSmartAccountService(rpc, bundlerSvc, q, "https://rpc.example.com", "Test SDF Network ; September 2015", factoryAddr, g, nil)
 	return svc, mock
 }
 
@@ -339,6 +339,8 @@ func TestDeploy_FullHappyPath(t *testing.T) {
 	rpc := noBundlerRPC(t, &fakeSorobanRPC{ledgerFn: deployedAfter(1), getTxFn: landsAfter(t, 1, predicted)})
 	g := gaslessSuccess("abc123")
 	svc, _ := newTestSmartAccountServiceWithGasless(t, rpc, g)
+	idx := &chanIndexer{calls: make(chan string, 1)}
+	svc.indexer = idx
 	params, err := buildWebauthnAccountInitParams("aabb", []byte{1, 2, 3})
 	require.NoError(t, err)
 
@@ -346,6 +348,7 @@ func TestDeploy_FullHappyPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, already)
 	assert.Equal(t, predicted, addr)
+	assert.Equal(t, predicted, <-idx.calls, "the new account's rules are indexed")
 
 	// One sponsored create_account on the factory, for the predicted wallet.
 	require.Len(t, g.calls, 1)

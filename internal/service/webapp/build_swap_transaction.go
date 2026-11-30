@@ -244,7 +244,7 @@ func (s *TransactionService) BuildSwap(ctx context.Context, in BuildSwapInput) (
 	// doesn't list it — no silent fallback to rule 0 for a backup signer.
 	var contextRuleID uint32
 	if in.SignerType == "passkey" && in.KeyDataHex != "" {
-		ruleID, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, s.webauthnVerifierAddress, in.KeyDataHex, "")
+		ruleID, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, externalSignerRef(s.webauthnVerifierAddress, in.KeyDataHex), "")
 		if err != nil {
 			return BuildSwapResult{}, fmt.Errorf("find rule for signer: %w", err)
 		}

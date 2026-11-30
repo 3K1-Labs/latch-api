@@ -33,6 +33,7 @@ sql:
       - "migrations/000030_webapp_session_proved_credentials.up.sql"
       - "migrations/000031_notifications.up.sql"
       - "migrations/000033_notifications_wallet_scope.up.sql"
+      - "migrations/000034_webapp_context_rules.up.sql"
     gen:
       go:
         package: "db"

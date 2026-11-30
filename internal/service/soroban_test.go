@@ -474,7 +474,7 @@ func TestSorobanService_GetEvents(t *testing.T) {
 		Filters: []EventFilter{
 			{Type: "contract", ContractIDs: []string{"CABC123"}},
 		},
-		Pagination: eventPagination{Limit: 10},
+		Pagination: EventPagination{Limit: 10},
 	})
 	if err != nil {
 		t.Fatalf("GetEvents: %v", err)

@@ -50,6 +50,7 @@ type Querier interface {
 	GetActiveMultisigDraftForUser(ctx context.Context, creatorUserID uuid.UUID) (WebappMultisigDraft, error)
 	GetBackupByUserID(ctx context.Context, userID uuid.UUID) (GetBackupByUserIDRow, error)
 	GetClientBlobByUserID(ctx context.Context, userID uuid.UUID) (sql.NullString, error)
+	GetContextRuleSyncLedger(ctx context.Context) (int64, error)
 	GetCosignRequest(ctx context.Context, id uuid.UUID) (CosignRequest, error)
 	GetLatestWebauthnChallenge(ctx context.Context, arg GetLatestWebauthnChallengeParams) (WebappWebauthnChallenge, error)
 	GetMultisigAccountByAddress(ctx context.Context, smartAccountAddress string) (WebappMultisigAccount, error)
@@ -106,8 +107,14 @@ type Querier interface {
 	InsertWebappSession(ctx context.Context, arg InsertWebappSessionParams) error
 	InsertWebappUser(ctx context.Context, arg InsertWebappUserParams) error
 	InsertWebauthnChallenge(ctx context.Context, arg InsertWebauthnChallengeParams) error
+	// Whether latch-api serves this smart account: it is already indexed, or one
+	// of the account tables records it.
+	IsKnownSmartAccount(ctx context.Context, address string) (sql.NullBool, error)
 	ListAccountSignerCredentialIDsForAddress(ctx context.Context, smartAccountAddress string) ([]sql.NullString, error)
+	ListBackupSignerRuleIDs(ctx context.Context, smartAccountAddress string) ([]int64, error)
 	ListCosignSignatures(ctx context.Context, requestID uuid.UUID) ([]CosignSignature, error)
+	// Every smart account latch-api knows of, for the backfill.
+	ListKnownSmartAccounts(ctx context.Context) ([]string, error)
 	// Visible to a user only if they hold a member row (established at draft-join
 	// time, via register, or re-linked at login by RelinkMultisigMembersByCredential)
 	// linked to their session — i.e. a wallet they can actually sign for. Creator
@@ -138,6 +145,10 @@ type Querier interface {
 	// for the first page.
 	ListWebappNotificationsForUser(ctx context.Context, arg ListWebappNotificationsForUserParams) ([]ListWebappNotificationsForUserRow, error)
 	ListWebauthnCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]ListWebauthnCredentialsForUserRow, error)
+	// First half of a re-index, run in the same transaction as the upserts of
+	// the rules still live on chain (which set them back to active). Rule ids
+	// are never reused, so a rule left removed never comes back.
+	MarkAccountContextRulesRemoved(ctx context.Context, smartAccountAddress string) error
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.NullUUID) error
 	MarkAllNotificationsReadForWallet(ctx context.Context, walletAddress sql.NullString) error
 	MarkAllWebappNotificationsRead(ctx context.Context, userID uuid.UUID) error
@@ -156,6 +167,7 @@ type Querier interface {
 	RevokeRefreshToken(ctx context.Context, tokenHash string) error
 	SessionHasProvedCredential(ctx context.Context, arg SessionHasProvedCredentialParams) (bool, error)
 	SetAccountSignerContextRuleID(ctx context.Context, arg SetAccountSignerContextRuleIDParams) error
+	SetContextRuleSyncLedger(ctx context.Context, lastLedger int64) error
 	SlideWebappSessionExpiry(ctx context.Context, arg SlideWebappSessionExpiryParams) error
 	UpdateAccountSignerIntentLabel(ctx context.Context, arg UpdateAccountSignerIntentLabelParams) error
 	UpdateMultisigApprovalDelegatedFinish(ctx context.Context, arg UpdateMultisigApprovalDelegatedFinishParams) error
@@ -170,6 +182,10 @@ type Querier interface {
 	// whenever the caller passed NULL, so both fields survive either order.
 	UpdateOnRampIntent(ctx context.Context, arg UpdateOnRampIntentParams) (WebappOnRampIntent, error)
 	UpdateWebauthnCredentialSignCount(ctx context.Context, arg UpdateWebauthnCredentialSignCountParams) error
+	// Records a rule as read from chain. A purpose already set to something
+	// specific (e.g. by the flow that created the rule) is kept; only 'unknown'
+	// is replaced by what the chain read infers.
+	UpsertActiveContextRule(ctx context.Context, arg UpsertActiveContextRuleParams) error
 	UpsertBackup(ctx context.Context, arg UpsertBackupParams) error
 	UpsertClientEncryptedBackup(ctx context.Context, arg UpsertClientEncryptedBackupParams) error
 	UpsertEncryptionKey(ctx context.Context, arg UpsertEncryptionKeyParams) (string, error)

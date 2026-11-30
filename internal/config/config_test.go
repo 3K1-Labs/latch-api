@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -461,4 +462,49 @@ func TestLoad_MainnetRequiresProduction(t *testing.T) {
 	_, err := Load()
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "APP_ENV=production")
+}
+
+func TestLoad_PolicyAddresses(t *testing.T) {
+	const (
+		policyA = "CBZ3UK4O2F6GD242RCKVSQ6REK3T3KDG2DEABCJI7ZTT3WSJ3HEDMKHW"
+		policyB = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+		gAddr   = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
+	)
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"all unset", nil, ""},
+		{"distinct contracts", map[string]string{"THRESHOLD_POLICY_ADDRESS": policyA, "SESSION_POLICY_ADDRESS": policyB}, ""},
+		{"not a contract", map[string]string{"SPENDING_LIMIT_POLICY_ADDRESS": gAddr}, "SPENDING_LIMIT_POLICY_ADDRESS must be a contract"},
+		{"garbage", map[string]string{"WEIGHTED_THRESHOLD_POLICY_ADDRESS": "nope"}, "WEIGHTED_THRESHOLD_POLICY_ADDRESS must be a contract"},
+		{"same contract twice", map[string]string{"THRESHOLD_POLICY_ADDRESS": policyA, "SESSION_POLICY_ADDRESS": policyA}, "THRESHOLD_POLICY_ADDRESS and SESSION_POLICY_ADDRESS"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			for _, k := range []string{"THRESHOLD_POLICY_ADDRESS", "WEIGHTED_THRESHOLD_POLICY_ADDRESS", "SESSION_POLICY_ADDRESS", "SPENDING_LIMIT_POLICY_ADDRESS"} {
+				t.Setenv(k, tc.env[k])
+			}
+			cfg, err := Load()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.env["THRESHOLD_POLICY_ADDRESS"], cfg.ThresholdPolicyAddress)
+			assert.Equal(t, tc.env["SESSION_POLICY_ADDRESS"], cfg.SessionPolicyAddress)
+		})
+	}
+}
+
+func TestLoad_ContextRuleSync(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("CONTEXT_RULE_SYNC_ENABLED", "false")
+	t.Setenv("CONTEXT_RULE_SYNC_INTERVAL_SEC", "15")
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.False(t, cfg.ContextRuleSyncEnabled)
+	assert.Equal(t, 15*time.Second, cfg.ContextRuleSyncInterval)
 }
