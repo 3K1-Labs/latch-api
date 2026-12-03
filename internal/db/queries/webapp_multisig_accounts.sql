@@ -88,3 +88,15 @@ RETURNING id;
 SELECT id, multisig_account_id, member_type, label, key_data_hex, credential_id, g_address, created_at, user_id
 FROM webapp.multisig_members
 WHERE id = $1;
+
+-- name: UpdateMultisigAccountThreshold :exec
+-- Mirrors a threshold change that has landed on chain (the threshold policy
+-- is the source of truth; this copy picks how many approvals execute uses).
+UPDATE webapp.multisig_accounts
+SET threshold = $2
+WHERE id = $1;
+
+-- name: DeleteMultisigMember :exec
+-- Drops one member after its signer was removed from the account on chain.
+DELETE FROM webapp.multisig_members
+WHERE id = $1 AND multisig_account_id = $2;

@@ -6,12 +6,20 @@
 //	go run ./cmd/backfill-context-rules
 //
 // It is idempotent: a second run with nothing changed on chain leaves the
-// table as it was. It refuses to run against a database or RPC that belongs
-// to the other network, the same way the server does.
+// table as it was. It also lists every account with a Default rule that has
+// several signers and no policy (context-rules guide §3.2): such a rule
+// needs every one of its signers, which an owner who added a second key
+// usually didn't intend. Those are for review with each owner; nothing is
+// changed on chain, since any fix needs the owner's signature.
+//
+// It refuses to run against a database or RPC that belongs to the other
+// network, the same way the server does.
 package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
@@ -76,6 +84,7 @@ func main() {
 	slog.Info("context rule backfill starting", "network", cfg.Network, "accounts", len(accounts))
 
 	var indexed, rules, failed int
+	var allSignersRequired []string
 	for _, account := range accounts {
 		if ctx.Err() != nil {
 			break
@@ -90,10 +99,48 @@ func main() {
 		}
 		indexed++
 		rules += n
+
+		flagged, err := hasAllSignersDefaultRule(ctx, queries, account)
+		if err != nil {
+			slog.Error("check account for all-signers Default rule", "smartAccountAddress", account, "err", err)
+			continue
+		}
+		if flagged {
+			allSignersRequired = append(allSignersRequired, account)
+		}
 	}
 
-	slog.Info("context rule backfill finished", "accounts", len(accounts), "indexed", indexed, "rules", rules, "failed", failed)
+	for _, account := range allSignersRequired {
+		slog.Warn("Default rule with several signers and no policy: every signer must sign; review with the owner", "smartAccountAddress", account)
+	}
+
+	slog.Info("context rule backfill finished", "accounts", len(accounts), "indexed", indexed, "rules", rules, "failed", failed, "allSignersRequired", len(allSignersRequired))
 	if failed > 0 || ctx.Err() != nil {
 		os.Exit(1)
 	}
+}
+
+// hasAllSignersDefaultRule reports whether account has an active Default rule
+// with more than one signer and no policy, read from the index just written.
+func hasAllSignersDefaultRule(ctx context.Context, q *db.Queries, account string) (bool, error) {
+	rows, err := q.ListActiveContextRules(ctx, account)
+	if err != nil {
+		return false, fmt.Errorf("list indexed rules: %w", err)
+	}
+	for _, row := range rows {
+		if row.ScopeKind != "default" {
+			continue
+		}
+		var signers, policies []json.RawMessage
+		if err := json.Unmarshal(row.Signers, &signers); err != nil {
+			return false, fmt.Errorf("decode signers of rule %d: %w", row.RuleID.Int64, err)
+		}
+		if err := json.Unmarshal(row.Policies, &policies); err != nil {
+			return false, fmt.Errorf("decode policies of rule %d: %w", row.RuleID.Int64, err)
+		}
+		if len(signers) > 1 && len(policies) == 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }

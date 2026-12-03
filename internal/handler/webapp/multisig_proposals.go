@@ -22,18 +22,24 @@ func NewMultisigProposalsHandler(proposalSvc multisigProposalService, cfg *confi
 
 type createProposalRequest struct {
 	SmartAccountAddress       string         `json:"smartAccountAddress" binding:"required"`
-	OperationKind             string         `json:"operationKind" binding:"required"` // "counter_increment" | "sac_transfer"
+	OperationKind             string         `json:"operationKind" binding:"required"` // "counter_increment" | "sac_transfer" | "set_threshold" | "add_signer" | "remove_signer"
 	TargetContractID          string         `json:"targetContractId,omitempty"`
 	AssetID                   string         `json:"assetId,omitempty"`
 	ContractID                string         `json:"tokenContractId,omitempty"`
 	Recipient                 string         `json:"recipient,omitempty"`
 	Amount                    flexibleAmount `json:"amount,omitempty"`
 	RequireMatchedContextRule bool           `json:"requireMatchedContextRule,omitempty"`
+	// Threshold is the new threshold for "set_threshold".
+	Threshold uint32 `json:"threshold,omitempty"`
+	// NewMember is the signer "add_signer" adds.
+	NewMember webapp.NewMultisigMember `json:"newMember,omitempty"`
+	// MemberID is the member whose signer "remove_signer" removes.
+	MemberID string `json:"memberId,omitempty"`
 }
 
 // Create godoc
 // @Summary      Create a multisig transaction proposal
-// @Description  Builds an unsigned operation against a multisig smart account and stores it as a pending proposal awaiting signer approvals. operationKind must be "sac_transfer" (asset transfer) or "counter_increment" (contract call).
+// @Description  Builds an unsigned operation against a multisig smart account and stores it as a pending proposal awaiting signer approvals. operationKind must be "sac_transfer" (asset transfer), "counter_increment" (contract call), or one signer or threshold change: "set_threshold" (threshold), "add_signer" (newMember) or "remove_signer" (memberId). A change to both the signers and the threshold at once is not supported until the contracts provide a single call for it.
 // @Tags         multisig-proposals
 // @Accept       json
 // @Produce      json
@@ -68,6 +74,9 @@ func (h *MultisigProposalsHandler) Create(c *gin.Context) {
 		Recipient:                 req.Recipient,
 		Amount:                    string(req.Amount),
 		RequireMatchedContextRule: req.RequireMatchedContextRule,
+		Threshold:                 req.Threshold,
+		NewMember:                 req.NewMember,
+		MemberID:                  req.MemberID,
 	}, catalog)
 	if err != nil {
 		multisigErrorResponse(c, err)

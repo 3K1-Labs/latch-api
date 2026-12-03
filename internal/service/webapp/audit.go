@@ -34,6 +34,47 @@ const (
 	ActionSignerRemoved  AuditAction = "signer_removed"
 )
 
+// Context-rule actions, one per confirmed on-chain change. A rule decides
+// who can do what with the account, so every change is recorded.
+const (
+	ActionContextRuleAdded         AuditAction = "context_rule_added"
+	ActionContextRuleRemoved       AuditAction = "context_rule_removed"
+	ActionContextRuleExpiryUpdated AuditAction = "context_rule_expiry_updated"
+	ActionContextRuleRenamed       AuditAction = "context_rule_renamed"
+	ActionRuleSignerAdded          AuditAction = "rule_signer_added"
+	ActionRuleSignerRemoved        AuditAction = "rule_signer_removed"
+	ActionPolicyAdded              AuditAction = "policy_added"
+	ActionPolicyRemoved            AuditAction = "policy_removed"
+	ActionThresholdUpdated         AuditAction = "threshold_updated"
+	ActionSpendingLimitUpdated     AuditAction = "spending_limit_updated"
+)
+
+// RuleChangeAction is the audit action for a confirmed contract function.
+func RuleChangeAction(function string) AuditAction {
+	switch function {
+	case "add_context_rule":
+		return ActionContextRuleAdded
+	case "remove_context_rule":
+		return ActionContextRuleRemoved
+	case "update_context_rule_valid_until":
+		return ActionContextRuleExpiryUpdated
+	case "update_context_rule_name":
+		return ActionContextRuleRenamed
+	case "add_signer", "batch_add_signer":
+		return ActionRuleSignerAdded
+	case "remove_signer":
+		return ActionRuleSignerRemoved
+	case "add_policy":
+		return ActionPolicyAdded
+	case "remove_policy":
+		return ActionPolicyRemoved
+	case "set_threshold":
+		return ActionThresholdUpdated
+	default:
+		return ActionSpendingLimitUpdated
+	}
+}
+
 type AuditService struct {
 	q *db.Queries
 }

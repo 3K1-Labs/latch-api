@@ -38,6 +38,51 @@ func (q *Queries) IsKnownSmartAccount(ctx context.Context, address string) (sql.
 	return column_1, err
 }
 
+const listActiveContextRules = `-- name: ListActiveContextRules :many
+SELECT id, smart_account_address, rule_id, purpose, scope_kind, scope_target, name, valid_until_ledger, signers, policies, status, created_tx_hash, removed_tx_hash, created_at, updated_at FROM webapp.context_rules
+WHERE smart_account_address = $1 AND status = 'active'
+ORDER BY rule_id
+`
+
+func (q *Queries) ListActiveContextRules(ctx context.Context, smartAccountAddress string) ([]WebappContextRule, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveContextRules, smartAccountAddress)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WebappContextRule
+	for rows.Next() {
+		var i WebappContextRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.SmartAccountAddress,
+			&i.RuleID,
+			&i.Purpose,
+			&i.ScopeKind,
+			&i.ScopeTarget,
+			&i.Name,
+			&i.ValidUntilLedger,
+			&i.Signers,
+			&i.Policies,
+			&i.Status,
+			&i.CreatedTxHash,
+			&i.RemovedTxHash,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBackupSignerRuleIDs = `-- name: ListBackupSignerRuleIDs :many
 SELECT context_rule_id::BIGINT AS context_rule_id FROM webapp.account_signers
 WHERE smart_account_address = $1 AND context_rule_id IS NOT NULL

@@ -30,6 +30,8 @@ type Querier interface {
 	DeleteExpiredCosignRequests(ctx context.Context, before time.Time) (int64, error)
 	DeleteMultisigApprovalsForProposal(ctx context.Context, proposalID uuid.UUID) error
 	DeleteMultisigDraftMember(ctx context.Context, arg DeleteMultisigDraftMemberParams) error
+	// Drops one member after its signer was removed from the account on chain.
+	DeleteMultisigMember(ctx context.Context, arg DeleteMultisigMemberParams) error
 	DeleteMultisigMembersForAccount(ctx context.Context, multisigAccountID uuid.UUID) error
 	DeletePasskeyCredential(ctx context.Context, credentialID string) error
 	DeletePushDevice(ctx context.Context, arg DeletePushDeviceParams) error
@@ -111,6 +113,7 @@ type Querier interface {
 	// of the account tables records it.
 	IsKnownSmartAccount(ctx context.Context, address string) (sql.NullBool, error)
 	ListAccountSignerCredentialIDsForAddress(ctx context.Context, smartAccountAddress string) ([]sql.NullString, error)
+	ListActiveContextRules(ctx context.Context, smartAccountAddress string) ([]WebappContextRule, error)
 	ListBackupSignerRuleIDs(ctx context.Context, smartAccountAddress string) ([]int64, error)
 	ListCosignSignatures(ctx context.Context, requestID uuid.UUID) ([]CosignSignature, error)
 	// Every smart account latch-api knows of, for the backfill.
@@ -170,6 +173,9 @@ type Querier interface {
 	SetContextRuleSyncLedger(ctx context.Context, lastLedger int64) error
 	SlideWebappSessionExpiry(ctx context.Context, arg SlideWebappSessionExpiryParams) error
 	UpdateAccountSignerIntentLabel(ctx context.Context, arg UpdateAccountSignerIntentLabelParams) error
+	// Mirrors a threshold change that has landed on chain (the threshold policy
+	// is the source of truth; this copy picks how many approvals execute uses).
+	UpdateMultisigAccountThreshold(ctx context.Context, arg UpdateMultisigAccountThresholdParams) error
 	UpdateMultisigApprovalDelegatedFinish(ctx context.Context, arg UpdateMultisigApprovalDelegatedFinishParams) error
 	UpdateMultisigDraftDeployed(ctx context.Context, arg UpdateMultisigDraftDeployedParams) error
 	UpdateMultisigDraftPredictedAddress(ctx context.Context, arg UpdateMultisigDraftPredictedAddressParams) error

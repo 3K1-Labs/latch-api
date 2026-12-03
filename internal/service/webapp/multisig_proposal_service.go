@@ -43,6 +43,9 @@ var (
 	ErrMultisigMissingField            = errors.New("missing required field")
 	ErrMultisigApprovalNotStarted      = errors.New("delegated approval has not been started")
 	ErrMultisigNoContextRule           = errors.New("no matching context rule found for this smart account")
+	// ErrMultisigMembersNotUpdated: an executed signer or threshold change
+	// landed but mirroring it into the member rows failed.
+	ErrMultisigMembersNotUpdated = errors.New("signer change landed on chain but updating the member list failed")
 )
 
 // sacTransferOperationParams is the JSON shape stored in
@@ -61,10 +64,13 @@ type sacTransferOperationParams struct {
 // POST /api/multisig/proposals.
 type CreateProposalInput struct {
 	SmartAccountAddress       string
-	OperationKind             string // "counter_increment" | "sac_transfer"
-	TargetContractID          string // counter_increment
-	AssetID                   string // sac_transfer, high-level asset resolution
-	ContractID                string // sac_transfer, low-level token override
+	OperationKind             string            // "counter_increment" | "sac_transfer" | "set_threshold" | "add_signer" | "remove_signer"
+	Threshold                 uint32            // set_threshold
+	NewMember                 NewMultisigMember // add_signer
+	MemberID                  string            // remove_signer
+	TargetContractID          string            // counter_increment
+	AssetID                   string            // sac_transfer, high-level asset resolution
+	ContractID                string            // sac_transfer, low-level token override
 	Recipient                 string
 	Amount                    string
 	RequireMatchedContextRule bool
@@ -165,9 +171,15 @@ type MultisigProposalService struct {
 	rpcURL                  string
 	networkPassphrase       string
 	webauthnVerifierAddress string
+	// registry locates the threshold policy for signer and threshold
+	// changes; without one those proposal kinds are unavailable.
+	registry *PolicyRegistry
 }
 
-func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, balances *BalancesService, txSvc transactionSubmitter, q *db.Queries, rpcURL, networkPassphrase, webauthnVerifierAddress string) *MultisigProposalService {
+func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, balances *BalancesService, txSvc transactionSubmitter, q *db.Queries, rpcURL, networkPassphrase, webauthnVerifierAddress string, registry *PolicyRegistry) *MultisigProposalService {
+	if registry == nil {
+		registry = &PolicyRegistry{}
+	}
 	return &MultisigProposalService{
 		soroban:                 soroban,
 		bundler:                 bundler,
@@ -178,6 +190,7 @@ func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, con
 		rpcURL:                  rpcURL,
 		networkPassphrase:       networkPassphrase,
 		webauthnVerifierAddress: webauthnVerifierAddress,
+		registry:                registry,
 	}
 }
 
@@ -575,6 +588,12 @@ func (s *MultisigProposalService) CreateProposal(ctx context.Context, userID str
 		op, err = s.buildCounterIncrementOperation(in.SmartAccountAddress, in.TargetContractID)
 	case "sac_transfer":
 		op, err = s.buildSacTransferOperation(ctx, in.SmartAccountAddress, in, catalog)
+	case MultisigOpSetThreshold:
+		op, err = s.buildSetThresholdOperation(ctx, in.SmartAccountAddress, in.Threshold)
+	case MultisigOpAddSigner:
+		op, err = s.buildAddSignerOperation(ctx, in.SmartAccountAddress, in.NewMember)
+	case MultisigOpRemoveSigner:
+		op, err = s.buildRemoveSignerOperation(ctx, account, in.MemberID)
 	default:
 		err = ErrMultisigOperationUnsupported
 	}
@@ -747,7 +766,13 @@ func (s *MultisigProposalService) isAuthExpired(ctx context.Context, validUntilL
 // has a new auth digest, so every prior signature is stale). Shared by
 // RefreshProposal and ensureFresh's automatic-refresh path.
 func (s *MultisigProposalService) rebuildProposal(ctx context.Context, proposal db.WebappMultisigProposal, account db.WebappMultisigAccount) (RefreshResult, error) {
-	op, err := s.reconstructOperation(account.SmartAccountAddress, proposal.OperationKind, proposal.TargetContractID, proposal.OperationParamsJson)
+	var op proposalOperation
+	var err error
+	if isMultisigRuleChange(proposal.OperationKind) {
+		op, err = s.reconstructRuleChange(ctx, account, proposal.OperationKind, proposal.OperationParamsJson)
+	} else {
+		op, err = s.reconstructOperation(account.SmartAccountAddress, proposal.OperationKind, proposal.TargetContractID, proposal.OperationParamsJson)
+	}
 	if err != nil {
 		return RefreshResult{}, err
 	}
@@ -1021,6 +1046,9 @@ func (s *MultisigProposalService) ExecuteProposal(ctx context.Context, userID, p
 		ExecutedTxHash: nullStr(result.Hash),
 	}); err != nil {
 		return SubmitResult{}, fmt.Errorf("persist execution result: %w", err)
+	}
+	if err := s.settleRuleChange(ctx, account, proposal, result); err != nil {
+		return result, fmt.Errorf("%w: %w", ErrMultisigMembersNotUpdated, err)
 	}
 
 	return result, nil

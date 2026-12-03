@@ -140,6 +140,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	var webappMultisigDraftSvc *webapp.MultisigDraftService
 	var webappMultisigAccountsSvc *webapp.MultisigAccountsService
 	var webappMultisigProposalSvc *webapp.MultisigProposalService
+	var ruleAdminSvc *webapp.RuleAdminService
 	switch {
 	case cfg.WebAppBundlerSecret == "":
 		slog.Warn("BUNDLER_SECRET not configured — webapp webauthn/smart-account/transaction/multisig routes and mobile deploy/relay routes disabled")
@@ -158,12 +159,28 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 				sorobanSvc, bundlerSvc, webappContextRulesSvc,
 				cfg.SorobanRPCURL, cfg.WebAppNetworkPassphrase, cfg.WebAppWebAuthnVerifierAddress,
 				cfg.WebAppEd25519VerifierAddress, cfg.WebAppCounterContractAddress, gaslessSvc,
+				policyRegistry,
 			)
 			webappMultisigDraftSvc = webapp.NewMultisigDraftService(sqlDB, queries, webappSmartAccountSvc)
 			webappMultisigAccountsSvc = webapp.NewMultisigAccountsService(sqlDB, queries, webappSmartAccountSvc)
 			webappMultisigProposalSvc = webapp.NewMultisigProposalService(
 				sorobanSvc, bundlerSvc, webappContextRulesSvc, webappBalancesSvc, webappTransactionSvc, queries,
 				cfg.SorobanRPCURL, cfg.WebAppNetworkPassphrase, cfg.WebAppWebAuthnVerifierAddress,
+				policyRegistry,
+			)
+			// Sessions, allowances and the rule list (context-rules guide
+			// Phase 4–5), shared by mobile /v1 and webapp /api routes.
+			ruleAdminSvc = webapp.NewRuleAdminService(
+				webappTransactionSvc, webappContextRulesSvc, policyRegistry,
+				webapp.NewPolicyReader(sorobanSvc, cfg.SorobanRPCURL), contextRuleIndexer, queries,
+				webapp.RuleAdminConfig{
+					SessionTargets:  cfg.SessionTargetAllowlist,
+					MinRuleDuration: cfg.RuleMinDuration,
+					MaxRuleDuration: cfg.RuleMaxDuration,
+					ProtectedContracts: []string{
+						cfg.WebAppFactoryAddress, cfg.WebAppWebAuthnVerifierAddress, cfg.WebAppEd25519VerifierAddress,
+					},
+				},
 			)
 		}
 	}
@@ -401,6 +418,24 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 				backupSigner.POST("/confirm-add", backupSignerHandler.ConfirmAddSigner)
 				backupSigner.POST("/confirm-remove", backupSignerHandler.ConfirmRemoveSigner)
 			}
+
+			// Sessions, allowances and the rule list. Builds return a
+			// transaction the owner signs and submits via /transaction/submit
+			// above; confirm then re-reads the account from chain.
+			contextRulesHandler := handler.NewContextRulesHandler(ruleAdminSvc, cfg, auditSvc)
+			rulesGroup := v1.Group("/smart-account")
+			rulesGroup.Use(middleware.RequireAuth(cfg.JWTSecret), authedLimiter)
+			{
+				rulesGroup.GET("/rules", contextRulesHandler.ListRules)
+				rulesGroup.POST("/rules/confirm", contextRulesHandler.ConfirmRuleChange)
+				rulesGroup.POST("/sessions", contextRulesHandler.CreateSession)
+				rulesGroup.POST("/sessions/:rule_id/extend", contextRulesHandler.ExtendSession)
+				rulesGroup.DELETE("/sessions/:rule_id", contextRulesHandler.RevokeSession)
+				rulesGroup.POST("/allowances", contextRulesHandler.CreateAllowance)
+				rulesGroup.PUT("/allowances/:rule_id", contextRulesHandler.UpdateAllowance)
+				rulesGroup.POST("/allowances/:rule_id/extend", contextRulesHandler.ExtendAllowance)
+				rulesGroup.DELETE("/allowances/:rule_id", contextRulesHandler.RevokeAllowance)
+			}
 		} else {
 			slog.Warn("no bundler configured — mobile /v1/transaction/submit disabled")
 		}
@@ -533,6 +568,20 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		smartAccountGroup.POST("/add-signer/confirm", webappAccountSignerHandler.ConfirmAddSigner)
 		smartAccountGroup.POST("/remove-signer", webappAccountSignerHandler.RemoveSigner)
 		smartAccountGroup.POST("/remove-signer/confirm", webappAccountSignerHandler.ConfirmRemoveSigner)
+
+		// Sessions, allowances and the rule list (context-rules guide
+		// Phase 4–5). The owner signs each build and submits it via
+		// /transaction/submit-webauthn or submit-delegated, then confirms.
+		webappContextRulesAdminHandler := webapphandler.NewContextRulesAdminHandler(ruleAdminSvc, cfg, webappAuditSvc)
+		smartAccountGroup.GET("/rules", webappContextRulesAdminHandler.ListRules)
+		smartAccountGroup.POST("/rules/confirm", webappContextRulesAdminHandler.ConfirmRuleChange)
+		smartAccountGroup.POST("/sessions", webappContextRulesAdminHandler.CreateSession)
+		smartAccountGroup.POST("/sessions/:ruleId/extend", webappContextRulesAdminHandler.ExtendSession)
+		smartAccountGroup.DELETE("/sessions/:ruleId", webappContextRulesAdminHandler.RevokeSession)
+		smartAccountGroup.POST("/allowances", webappContextRulesAdminHandler.CreateAllowance)
+		smartAccountGroup.PUT("/allowances/:ruleId", webappContextRulesAdminHandler.UpdateAllowance)
+		smartAccountGroup.POST("/allowances/:ruleId/extend", webappContextRulesAdminHandler.ExtendAllowance)
+		smartAccountGroup.DELETE("/allowances/:ruleId", webappContextRulesAdminHandler.RevokeAllowance)
 	}
 
 	// Multisig (Safe-style multi-signer smart accounts): drafts (pre-deployment
