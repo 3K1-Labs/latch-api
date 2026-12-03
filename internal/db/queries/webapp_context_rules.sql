@@ -57,3 +57,8 @@ SELECT last_ledger FROM webapp.context_rule_sync WHERE id;
 -- name: SetContextRuleSyncLedger :exec
 INSERT INTO webapp.context_rule_sync (id, last_ledger) VALUES (TRUE, $1)
 ON CONFLICT (id) DO UPDATE SET last_ledger = EXCLUDED.last_ledger, updated_at = NOW();
+
+-- name: ListActiveContextRules :many
+SELECT * FROM webapp.context_rules
+WHERE smart_account_address = $1 AND status = 'active'
+ORDER BY rule_id;

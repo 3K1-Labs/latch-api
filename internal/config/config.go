@@ -217,6 +217,15 @@ type Config struct {
 	// inside the RPC's event retention window, or changes are missed until
 	// the next backfill.
 	ContextRuleSyncInterval time.Duration
+
+	// SessionTargetAllowlist is the dApps a session key may be scoped to.
+	// Empty allows any contract that isn't the account or a Latch system
+	// contract; set it on mainnet.
+	SessionTargetAllowlist []string
+	// RuleMinDuration and RuleMaxDuration bound a session's or allowance's
+	// lifetime.
+	RuleMinDuration time.Duration
+	RuleMaxDuration time.Duration
 }
 
 func Load() (*Config, error) {
@@ -314,6 +323,10 @@ func Load() (*Config, error) {
 
 		ContextRuleSyncEnabled:  getEnvBool("CONTEXT_RULE_SYNC_ENABLED", true),
 		ContextRuleSyncInterval: time.Duration(getEnvInt("CONTEXT_RULE_SYNC_INTERVAL_SEC", 60)) * time.Second,
+
+		SessionTargetAllowlist: splitCSV(getEnv("SESSION_TARGET_ALLOWLIST", "")),
+		RuleMinDuration:        time.Duration(getEnvInt("RULE_MIN_DURATION_SEC", 600)) * time.Second,
+		RuleMaxDuration:        time.Duration(getEnvInt("RULE_MAX_DURATION_SEC", 30*24*3600)) * time.Second,
 	}
 
 	var err error
@@ -345,6 +358,14 @@ func Load() (*Config, error) {
 	}
 	if err := validatePolicyAddresses(cfg); err != nil {
 		return nil, err
+	}
+	if cfg.RuleMinDuration <= 0 || cfg.RuleMaxDuration < cfg.RuleMinDuration {
+		return nil, fmt.Errorf("RULE_MIN_DURATION_SEC must be positive and no greater than RULE_MAX_DURATION_SEC")
+	}
+	for _, target := range cfg.SessionTargetAllowlist {
+		if _, err := strkey.Decode(strkey.VersionByteContract, target); err != nil {
+			return nil, fmt.Errorf("SESSION_TARGET_ALLOWLIST entry %q must be a contract (C...) address", target)
+		}
 	}
 
 	return cfg, nil

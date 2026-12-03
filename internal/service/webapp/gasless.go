@@ -21,13 +21,108 @@ type gaslessSubmitter interface {
 }
 
 // sponsoredWalletFunctions are the smart-account calls Latch pays for: a
-// new wallet's setup and its signer changes. They must match the gasless
-// deployment's SPONSORED_CALLS ("wallet:<fn>"), which refuses anything else;
-// the factory's create_account is the remaining entry there.
+// new wallet's setup and the owner's rule and signer changes. They must
+// match the gasless deployment's SPONSORED_CALLS ("wallet:<fn>"), which
+// refuses anything else; the factory's create_account and the policy
+// setters below are the remaining entries there.
 var sponsoredWalletFunctions = map[string]bool{
-	"add_context_rule":    true,
-	"add_signer":          true,
-	"remove_context_rule": true,
+	"add_context_rule":                true,
+	"add_signer":                      true,
+	"remove_context_rule":             true,
+	"remove_signer":                   true,
+	"add_policy":                      true,
+	"remove_policy":                   true,
+	"update_context_rule_valid_until": true,
+	"update_context_rule_name":        true,
+}
+
+// sponsoredPolicyFunctions are the policy-contract calls Latch pays for, by
+// policy kind. The gasless deployment lists each as "<POLICY>:<fn>" with
+// the policy's own address. Their last argument is the wallet they change.
+var sponsoredPolicyFunctions = map[PolicyKind]string{
+	PolicyThreshold:     "set_threshold",
+	PolicySpendingLimit: "set_spending_limit",
+}
+
+// sponsoredCall reports whether fn is a call Latch pays for, and the wallet
+// it is for: a sponsored call on the wallet's own contract, or a sponsored
+// setter on a registered policy contract naming the wallet.
+func (s *TransactionService) sponsoredCall(fn xdr.HostFunction) (string, bool) {
+	if wallet, ok := sponsoredWallet(fn); ok {
+		return wallet, true
+	}
+	if fn.Type != xdr.HostFunctionTypeHostFunctionTypeInvokeContract || fn.InvokeContract == nil {
+		return "", false
+	}
+	call := fn.InvokeContract
+	contract, err := call.ContractAddress.String()
+	if err != nil {
+		return "", false
+	}
+	if want, ok := sponsoredPolicyFunctions[s.registry.Kind(contract)]; !ok || want != string(call.FunctionName) || len(call.Args) != 3 {
+		return "", false
+	}
+	walletArg := call.Args[2]
+	if walletArg.Type != xdr.ScValTypeScvAddress || walletArg.Address == nil || walletArg.Address.Type != xdr.ScAddressTypeScAddressTypeContract {
+		return "", false
+	}
+	wallet, err := walletArg.Address.String()
+	if err != nil {
+		return "", false
+	}
+	return wallet, true
+}
+
+// ErrKeyMustPayOwnFees is returned when a submission is authorized by a
+// session or allowance rule. Those keys can't pay fees through forward()
+// (their rules don't cover the FeeForwarder or approve), and Latch doesn't
+// pay for them: their transactions must be submitted and paid for outside
+// Latch.
+var ErrKeyMustPayOwnFees = errors.New("transactions authorized by a session or allowance key are not paid for by Latch")
+
+// refuseKeyAuthorized refuses entries whose signatures select a session or
+// allowance rule. It reads each named rule from chain, so it only runs when
+// those policy kinds are configured; otherwise no rule can be recognised as
+// one.
+func (s *TransactionService) refuseKeyAuthorized(ctx context.Context, entries []xdr.SorobanAuthorizationEntry) error {
+	if _, err := s.registry.Address(PolicySession); err != nil {
+		if _, err := s.registry.Address(PolicySpendingLimit); err != nil {
+			return nil
+		}
+	}
+	for _, e := range entries {
+		ids := contextRuleIDsFromSmartAccountAuthEntry(e)
+		if len(ids) == 0 {
+			continue
+		}
+		account, ok := addressStringFromCredentials(e)
+		if !ok {
+			continue
+		}
+		if _, err := contractIDFromAddress(account); err != nil {
+			continue // only smart accounts have context rules
+		}
+		seen := map[uint32]bool{}
+		for _, id := range ids {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			rule, found, err := s.contextRules.RuleAtID(ctx, account, id)
+			if err != nil {
+				return fmt.Errorf("read context rule %d of %s: %w", id, account, err)
+			}
+			if !found {
+				continue
+			}
+			for _, p := range rule.Policies {
+				if k := s.registry.Kind(p); k == PolicySession || k == PolicySpendingLimit {
+					return ErrKeyMustPayOwnFees
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // sponsoredWallet reports whether fn is a sponsored call on a wallet's own

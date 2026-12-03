@@ -75,9 +75,16 @@ type TransactionService struct {
 	// gasless submits the calls Latch sponsors (setup rules, signer changes)
 	// and the user-paid ones wrapped in forward() (sends, swaps).
 	gasless gaslessClient
+	// registry identifies policy contracts: which policy setters Latch
+	// sponsors, and which rules belong to session or allowance keys that
+	// Latch never pays for.
+	registry *PolicyRegistry
 }
 
-func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient) *TransactionService {
+func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient, registry *PolicyRegistry) *TransactionService {
+	if registry == nil {
+		registry = &PolicyRegistry{}
+	}
 	return &TransactionService{
 		soroban:                 soroban,
 		bundler:                 bundler,
@@ -88,6 +95,7 @@ func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextR
 		ed25519VerifierAddress:  ed25519VerifierAddress,
 		counterContractAddress:  counterContractAddress,
 		gasless:                 gasless,
+		registry:                registry,
 	}
 }
 
@@ -881,7 +889,10 @@ func (s *TransactionService) submitWithBundler(ctx context.Context, txXdrB64 str
 		}
 		return s.submitForward(ctx, wallet, hostFunction, entries)
 	}
-	wallet, sponsored := sponsoredWallet(hostFunction)
+	if err := s.refuseKeyAuthorized(ctx, entries); err != nil {
+		return SubmitResult{}, err
+	}
+	wallet, sponsored := s.sponsoredCall(hostFunction)
 
 	// Simulation ignores the sequence number, so a sponsored call never
 	// reads the bundler's: only a transaction the bundler signs needs it.

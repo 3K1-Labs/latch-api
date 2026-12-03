@@ -52,4 +52,31 @@ const (
 	// ErrTooManyFailedTransactions: too many of the wallet's user-paid
 	// transactions failed on-chain recently.
 	ErrTooManyFailedTransactions ErrorCode = "TOO_MANY_FAILED_TRANSACTIONS"
+
+	// ErrPolicyNotAvailable: the policy contract this needs is not configured on this deployment.
+	ErrPolicyNotAvailable ErrorCode = "POLICY_NOT_AVAILABLE"
+
+	// ErrNoUsableRule: the caller's signer is not the sole signer of a live admin rule.
+	ErrNoUsableRule ErrorCode = "NO_USABLE_RULE"
+
+	// ErrContextRuleNotFound: the context rule is not live on the account.
+	ErrContextRuleNotFound ErrorCode = "CONTEXT_RULE_NOT_FOUND"
+
+	// ErrRuleNotManageable: the rule is not the kind this endpoint changes.
+	ErrRuleNotManageable ErrorCode = "RULE_NOT_MANAGEABLE"
+
+	// ErrTargetNotAllowed: a rule may not target this contract.
+	ErrTargetNotAllowed ErrorCode = "TARGET_NOT_ALLOWED"
+
+	// ErrRuleExpiryInvalid: the requested rule lifetime is outside the allowed range.
+	ErrRuleExpiryInvalid ErrorCode = "RULE_EXPIRY_INVALID"
+
+	// ErrRuleExists: a rule for this key and contract already exists with different settings.
+	ErrRuleExists ErrorCode = "RULE_EXISTS"
+
+	// ErrRuleIndexFailed: the change landed on chain but recording it failed; retry the confirm call.
+	ErrRuleIndexFailed ErrorCode = "RULE_INDEX_FAILED"
+
+	// ErrKeyMustPayOwnFees: the transaction is authorized by a session or allowance key, which Latch does not pay for.
+	ErrKeyMustPayOwnFees ErrorCode = "KEY_MUST_PAY_OWN_FEES"
 )

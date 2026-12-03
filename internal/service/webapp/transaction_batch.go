@@ -91,7 +91,10 @@ func (s *TransactionService) SubmitBatchAuthEntries(ctx context.Context, txXdrB6
 			}
 			return s.submitForward(ctx, payer, hostFunctions[0], entries)
 		}
-		wallet, sponsored = sponsoredWallet(hostFunctions[0])
+		wallet, sponsored = s.sponsoredCall(hostFunctions[0])
+	}
+	if err := s.refuseKeyAuthorized(ctx, entries); err != nil {
+		return SubmitResult{}, err
 	}
 	bundlerG := s.bundler.PublicKey()
 	var seq int64

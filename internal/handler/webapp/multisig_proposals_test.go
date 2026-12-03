@@ -1,6 +1,7 @@
 package webapp
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -255,4 +256,48 @@ func TestMultisigProposalsApproveDelegatedFinish_NotStarted(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+func TestMultisigProposalsCreate_RuleChangeFields(t *testing.T) {
+	stub := &stubMultisigProposal{createResult: webapp.ProposalSummary{ID: "prop-2"}}
+	h := NewMultisigProposalsHandler(stub, testCfg())
+	r := gin.New()
+	r.POST("/multisig/proposals", h.Create)
+
+	req := withSessionUserID(httptest.NewRequest(http.MethodPost, "/multisig/proposals", postJSONBody(map[string]any{
+		"smartAccountAddress": "CADDRESS",
+		"operationKind":       "add_signer",
+		"threshold":           2,
+		"memberId":            "m-1",
+		"newMember":           map[string]any{"memberType": "delegated", "gAddress": "GADDR", "label": "Ops"},
+	})), "user-1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, uint32(2), stub.createInput.Threshold)
+	assert.Equal(t, "m-1", stub.createInput.MemberID)
+	assert.Equal(t, webapp.NewMultisigMember{MemberType: "delegated", GAddress: "GADDR", Label: "Ops"}, stub.createInput.NewMember)
+}
+
+func TestMultisigErrorResponse_RuleChanges(t *testing.T) {
+	tests := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{fmt.Errorf("%w: threshold is already 1", webapp.ErrMultisigRuleChangeInvalid), http.StatusBadRequest, "validation_error"},
+		{fmt.Errorf("%w: threshold", webapp.ErrPolicyNotAvailable), http.StatusServiceUnavailable, "policy_not_available"},
+		{fmt.Errorf("%w: db down", webapp.ErrMultisigMembersNotUpdated), http.StatusInternalServerError, "members_not_updated"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.code, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			multisigErrorResponse(c, tc.err)
+			assert.Equal(t, tc.status, w.Code)
+			assert.Contains(t, w.Body.String(), `"code":"`+tc.code+`"`)
+			assert.NotContains(t, w.Body.String(), "db down", "internal detail stays server-side")
+		})
+	}
 }

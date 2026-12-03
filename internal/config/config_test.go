@@ -508,3 +508,41 @@ func TestLoad_ContextRuleSync(t *testing.T) {
 	assert.False(t, cfg.ContextRuleSyncEnabled)
 	assert.Equal(t, 15*time.Second, cfg.ContextRuleSyncInterval)
 }
+
+func TestLoad_RuleAdminBounds(t *testing.T) {
+	const dapp = "CBZ3UK4O2F6GD242RCKVSQ6REK3T3KDG2DEABCJI7ZTT3WSJ3HEDMKHW"
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"defaults", nil, ""},
+		{"allowlist and bounds", map[string]string{"SESSION_TARGET_ALLOWLIST": dapp, "RULE_MIN_DURATION_SEC": "60", "RULE_MAX_DURATION_SEC": "3600"}, ""},
+		{"allowlist entry not a contract", map[string]string{"SESSION_TARGET_ALLOWLIST": "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"}, "SESSION_TARGET_ALLOWLIST entry"},
+		{"min above max", map[string]string{"RULE_MIN_DURATION_SEC": "7200", "RULE_MAX_DURATION_SEC": "3600"}, "RULE_MIN_DURATION_SEC"},
+		{"min not positive", map[string]string{"RULE_MIN_DURATION_SEC": "0"}, "RULE_MIN_DURATION_SEC"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			setRequiredEnv(t)
+			for _, k := range []string{"SESSION_TARGET_ALLOWLIST", "RULE_MIN_DURATION_SEC", "RULE_MAX_DURATION_SEC"} {
+				t.Setenv(k, tc.env[k])
+			}
+			cfg, err := Load()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			if tc.env == nil {
+				assert.Empty(t, cfg.SessionTargetAllowlist)
+				assert.Equal(t, 10*time.Minute, cfg.RuleMinDuration)
+				assert.Equal(t, 30*24*time.Hour, cfg.RuleMaxDuration)
+				return
+			}
+			assert.Equal(t, []string{dapp}, cfg.SessionTargetAllowlist)
+			assert.Equal(t, time.Minute, cfg.RuleMinDuration)
+			assert.Equal(t, time.Hour, cfg.RuleMaxDuration)
+		})
+	}
+}

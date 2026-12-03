@@ -465,9 +465,11 @@ type stubMultisigProposal struct {
 	beginErr      error
 	finishID      string
 	finishErr     error
+	createInput   webapp.CreateProposalInput
 }
 
-func (s *stubMultisigProposal) CreateProposal(_ context.Context, _ string, _ webapp.CreateProposalInput, _ []webapp.CatalogAsset) (webapp.ProposalSummary, error) {
+func (s *stubMultisigProposal) CreateProposal(_ context.Context, _ string, in webapp.CreateProposalInput, _ []webapp.CatalogAsset) (webapp.ProposalSummary, error) {
+	s.createInput = in
 	return s.createResult, s.createErr
 }
 func (s *stubMultisigProposal) ListProposals(_ context.Context, _, _ string) (int, []webapp.ProposalListItem, error) {

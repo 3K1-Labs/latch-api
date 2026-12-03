@@ -72,7 +72,10 @@ func TestSponsoredWallet(t *testing.T) {
 		{"remove_context_rule", invokeContractHostFunction(id, "remove_context_rule"), true},
 		{"transfer is user-paid", invokeContractHostFunction(id, "transfer"), false},
 		{"swap is user-paid", invokeContractHostFunction(id, "swap_chained"), false},
-		{"remove_signer is not sponsored", invokeContractHostFunction(id, "remove_signer"), false},
+		{"remove_signer", invokeContractHostFunction(id, "remove_signer"), true},
+		{"add_policy", invokeContractHostFunction(id, "add_policy"), true},
+		{"update_context_rule_valid_until", invokeContractHostFunction(id, "update_context_rule_valid_until"), true},
+		{"upgrade is not sponsored", invokeContractHostFunction(id, "upgrade"), false},
 		{"create contract is not an invocation", xdr.HostFunction{Type: xdr.HostFunctionTypeHostFunctionTypeCreateContractV2}, false},
 	}
 	for _, tc := range tests {

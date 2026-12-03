@@ -20,6 +20,9 @@ import (
 // is a 429. Anything else is left to the caller's own mapping.
 func failGasless(c *gin.Context, err error) bool {
 	switch {
+	case errors.Is(err, webapp.ErrKeyMustPayOwnFees):
+		slog.Warn("refused: session or allowance key asked Latch to pay", "path", c.FullPath(), "err", err)
+		httpx.Fail(c, http.StatusForbidden, httpx.ErrKeyMustPayOwnFees, webapp.ErrKeyMustPayOwnFees.Error())
 	case errors.Is(err, webapp.ErrInsufficientFeeBalance):
 		slog.Warn("gasless forward: insufficient fee balance", "path", c.FullPath(), "err", err)
 		httpx.Fail(c, http.StatusBadRequest, httpx.ErrInsufficientFeeBalance, webapp.ErrInsufficientFeeBalance.Error())

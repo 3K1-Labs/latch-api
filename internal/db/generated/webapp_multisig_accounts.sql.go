@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const deleteMultisigMember = `-- name: DeleteMultisigMember :exec
+DELETE FROM webapp.multisig_members
+WHERE id = $1 AND multisig_account_id = $2
+`
+
+type DeleteMultisigMemberParams struct {
+	ID                uuid.UUID `json:"id"`
+	MultisigAccountID uuid.UUID `json:"multisig_account_id"`
+}
+
+// Drops one member after its signer was removed from the account on chain.
+func (q *Queries) DeleteMultisigMember(ctx context.Context, arg DeleteMultisigMemberParams) error {
+	_, err := q.db.ExecContext(ctx, deleteMultisigMember, arg.ID, arg.MultisigAccountID)
+	return err
+}
+
 const deleteMultisigMembersForAccount = `-- name: DeleteMultisigMembersForAccount :exec
 DELETE FROM webapp.multisig_members
 WHERE multisig_account_id = $1
@@ -236,6 +252,24 @@ type RelinkMultisigMembersByCredentialParams struct {
 // Delegated (g_address) members have no login ceremony and are unaffected.
 func (q *Queries) RelinkMultisigMembersByCredential(ctx context.Context, arg RelinkMultisigMembersByCredentialParams) error {
 	_, err := q.db.ExecContext(ctx, relinkMultisigMembersByCredential, arg.UserID, arg.CredentialID)
+	return err
+}
+
+const updateMultisigAccountThreshold = `-- name: UpdateMultisigAccountThreshold :exec
+UPDATE webapp.multisig_accounts
+SET threshold = $2
+WHERE id = $1
+`
+
+type UpdateMultisigAccountThresholdParams struct {
+	ID        uuid.UUID `json:"id"`
+	Threshold int32     `json:"threshold"`
+}
+
+// Mirrors a threshold change that has landed on chain (the threshold policy
+// is the source of truth; this copy picks how many approvals execute uses).
+func (q *Queries) UpdateMultisigAccountThreshold(ctx context.Context, arg UpdateMultisigAccountThresholdParams) error {
+	_, err := q.db.ExecContext(ctx, updateMultisigAccountThreshold, arg.ID, arg.Threshold)
 	return err
 }
 
