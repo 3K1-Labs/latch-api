@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -27,11 +28,15 @@ var (
 	sqlGetMember       = regexp.QuoteMeta("FROM webapp.multisig_members\nWHERE id = $1")
 	sqlSetThreshold    = regexp.QuoteMeta("UPDATE webapp.multisig_accounts")
 	sqlDeleteMember    = regexp.QuoteMeta("DELETE FROM webapp.multisig_members")
+	sqlMembersPending  = regexp.QuoteMeta("UPDATE webapp.multisig_proposals\nSET members_pending")
+	sqlListPending     = regexp.QuoteMeta("WHERE members_pending")
+	sqlGetAccountByID  = regexp.QuoteMeta("FROM webapp.multisig_accounts\nWHERE id = $1")
 	sqlUpsertByCred    = regexp.QuoteMeta("ON CONFLICT (multisig_account_id, credential_id)")
 	sqlUpsertByGAddres = regexp.QuoteMeta("ON CONFLICT (multisig_account_id, g_address)")
 )
 
 type multisigChangeFixture struct {
+	indexer   *countingIndexer
 	svc       *MultisigProposalService
 	chain     *ruleChain
 	mock      sqlmock.Sqlmock
@@ -44,7 +49,7 @@ type multisigChangeFixture struct {
 // whose Default rule 0 carries the threshold policy at threshold 1.
 func newMultisigChangeFixture(t *testing.T) *multisigChangeFixture {
 	t.Helper()
-	f := &multisigChangeFixture{threshold: testContractAddress(t), verifier: testContractAddress(t)}
+	f := &multisigChangeFixture{threshold: testContractAddress(t), verifier: testContractAddress(t), indexer: &countingIndexer{}}
 	address := testContractAddress(t)
 	f.account = db.WebappMultisigAccount{ID: uuid.New(), SmartAccountAddress: address}
 	f.chain = &ruleChain{t: t, account: address, policyReads: map[string]xdr.ScVal{}}
@@ -62,8 +67,8 @@ func newMultisigChangeFixture(t *testing.T) *multisigChangeFixture {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	f.mock = mock
-	f.svc = NewMultisigProposalService(f.chain, bundler, NewContextRulesService(f.chain, "https://rpc.example.com"), nil, nil,
-		db.New(sqlDB), "https://rpc.example.com", testPassphrase, f.verifier, registry)
+	f.svc = NewMultisigProposalService(f.chain, bundler, NewContextRulesService(f.chain, "https://rpc.example.com", registry), nil, nil,
+		db.New(sqlDB), "https://rpc.example.com", testPassphrase, f.verifier, registry, f.indexer)
 	return f
 }
 
@@ -129,6 +134,19 @@ func TestMultisigRule_Lookup(t *testing.T) {
 		f.chain.rules = map[uint32]xdr.ScVal{0: buildTestRuleScVal("default", true, ""), 1: buildTestRuleScVal("send", false, testContractAddress(t))}
 		_, err := f.svc.buildAddSignerOperation(ctx, f.account.SmartAccountAddress, NewMultisigMember{MemberType: "delegated", GAddress: testGAddress})
 		require.ErrorIs(t, err, ErrMultisigNoContextRule)
+	})
+	t.Run("an expired rule is skipped", func(t *testing.T) {
+		f := newMultisigChangeFixture(t)
+		f.chain.rules[0] = expiresAt(f.chain.rules[0], uint32(testLedger)+1)
+		_, err := f.svc.buildSetThresholdOperation(ctx, f.account.SmartAccountAddress, 2)
+		require.ErrorIs(t, err, ErrMultisigNoContextRule)
+	})
+	t.Run("expiry check fails", func(t *testing.T) {
+		f := newMultisigChangeFixture(t)
+		f.chain.rules[0] = expiresAt(f.chain.rules[0], uint32(testLedger)+1)
+		f.chain.latestLedgerFn = func(context.Context, string) (int64, error) { return 0, errors.New("rpc down") }
+		_, err := f.svc.buildSetThresholdOperation(ctx, f.account.SmartAccountAddress, 2)
+		require.ErrorContains(t, err, "get latest ledger")
 	})
 	t.Run("rule read fails", func(t *testing.T) {
 		f := newMultisigChangeFixture(t)
@@ -272,42 +290,54 @@ func TestSettleRuleChange(t *testing.T) {
 	proposal := func(kind, params string) db.WebappMultisigProposal {
 		return db.WebappMultisigProposal{ID: uuid.New(), OperationKind: kind, OperationParamsJson: params}
 	}
+	pending := func(f *multisigChangeFixture) {
+		f.mock.ExpectExec(sqlMembersPending).WithArgs(sqlmock.AnyArg(), true).WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+	boom := errors.New("db down")
 
 	tests := []struct {
 		name    string
 		p       db.WebappMultisigProposal
 		result  SubmitResult
 		expect  func(f *multisigChangeFixture)
-		wantErr string
+		settled bool
+		reindex int
 	}{
-		{"transfers are not rule changes", proposal("sac_transfer", "{}"), success, nil, ""},
-		{"pending leaves rows as they are", proposal(MultisigOpSetThreshold, `{"threshold":2}`), SubmitResult{Status: "PENDING"}, nil, ""},
+		{"transfers are not rule changes", proposal("sac_transfer", "{}"), success, nil, true, 0},
+		{"pending is flagged for the reconciler", proposal(MultisigOpSetThreshold, `{"threshold":2}`), SubmitResult{Status: "PENDING"}, pending, false, 0},
 		{"threshold", proposal(MultisigOpSetThreshold, `{"threshold":2}`), success, func(f *multisigChangeFixture) {
 			f.mock.ExpectExec(sqlSetThreshold).WithArgs(f.account.ID, int32(2)).WillReturnResult(sqlmock.NewResult(0, 1))
-		}, ""},
+		}, true, 1},
 		{"threshold write fails", proposal(MultisigOpSetThreshold, `{"threshold":2}`), success, func(f *multisigChangeFixture) {
-			f.mock.ExpectExec(sqlSetThreshold).WillReturnError(errors.New("db down"))
-		}, "update threshold"},
+			f.mock.ExpectExec(sqlSetThreshold).WillReturnError(boom)
+			pending(f)
+		}, false, 0},
 		{"passkey member", proposal(MultisigOpAddSigner, `{"memberType":"webauthn","keyDataHex":"0xAB","credentialId":"c"}`), success, func(f *multisigChangeFixture) {
 			f.mock.ExpectQuery(sqlUpsertByCred).WithArgs(sqlmock.AnyArg(), f.account.ID, "webauthn", nil, "ab", "c", nil, sqlmock.AnyArg(), nil).
 				WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		}, ""},
+		}, true, 1},
 		{"passkey member write fails", proposal(MultisigOpAddSigner, `{"memberType":"webauthn","credentialId":"c"}`), success, func(f *multisigChangeFixture) {
-			f.mock.ExpectQuery(sqlUpsertByCred).WillReturnError(errors.New("db down"))
-		}, "add member"},
+			f.mock.ExpectQuery(sqlUpsertByCred).WillReturnError(boom)
+			pending(f)
+		}, false, 0},
 		{"delegated member", proposal(MultisigOpAddSigner, `{"memberType":"delegated","gAddress":"`+testGAddress+`","label":"G"}`), success, func(f *multisigChangeFixture) {
 			f.mock.ExpectQuery(sqlUpsertByGAddres).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		}, ""},
+		}, true, 1},
 		{"delegated member write fails", proposal(MultisigOpAddSigner, `{"memberType":"delegated","gAddress":"`+testGAddress+`"}`), success, func(f *multisigChangeFixture) {
-			f.mock.ExpectQuery(sqlUpsertByGAddres).WillReturnError(errors.New("db down"))
-		}, "add member"},
+			f.mock.ExpectQuery(sqlUpsertByGAddres).WillReturnError(boom)
+			pending(f)
+		}, false, 0},
 		{"remove member", proposal(MultisigOpRemoveSigner, `{"memberId":"`+memberID.String()+`","signerId":11}`), success, func(f *multisigChangeFixture) {
 			f.mock.ExpectExec(sqlDeleteMember).WithArgs(memberID, f.account.ID).WillReturnResult(sqlmock.NewResult(0, 1))
-		}, ""},
+		}, true, 1},
 		{"remove member fails", proposal(MultisigOpRemoveSigner, `{"memberId":"`+memberID.String()+`"}`), success, func(f *multisigChangeFixture) {
-			f.mock.ExpectExec(sqlDeleteMember).WillReturnError(errors.New("db down"))
-		}, "remove member"},
-		{"bad stored member id", proposal(MultisigOpRemoveSigner, `{"memberId":"nope"}`), success, nil, "parse member id"},
+			f.mock.ExpectExec(sqlDeleteMember).WillReturnError(boom)
+			pending(f)
+		}, false, 0},
+		{"bad stored member id", proposal(MultisigOpRemoveSigner, `{"memberId":"nope"}`), success, pending, false, 0},
+		{"flag write fails too: still answers", proposal(MultisigOpSetThreshold, `{"threshold":2}`), SubmitResult{Status: "PENDING"}, func(f *multisigChangeFixture) {
+			f.mock.ExpectExec(sqlMembersPending).WillReturnError(boom)
+		}, false, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,15 +345,140 @@ func TestSettleRuleChange(t *testing.T) {
 			if tc.expect != nil {
 				tc.expect(f)
 			}
-			err := f.svc.settleRuleChange(ctx, f.account, tc.p, tc.result)
+			assert.Equal(t, tc.settled, f.svc.settleRuleChange(ctx, f.account, tc.p, tc.result))
+			assert.Equal(t, tc.reindex, f.indexer.calls, "the account is re-indexed once the change is applied")
+			require.NoError(t, f.mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// F10: a change left pending at execute is applied once its transaction lands.
+func TestReconcilePendingRuleChanges(t *testing.T) {
+	ctx := context.Background()
+	pendingCols := []string{"id", "multisig_account_id", "operation_kind", "operation_params_json", "executed_tx_hash", "created_at", "members_pending_at"}
+	now := time.Now().UnixMilli()
+	old := time.Now().Add(-48 * time.Hour).UnixMilli()
+
+	t.Run("pending, then landed: applied, re-indexed and cleared", func(t *testing.T) {
+		f := newMultisigChangeFixture(t)
+		id := uuid.New()
+		status := service.RPCStatusNotFound
+		f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+			return &service.GetTxResult{Status: status}, nil
+		}
+		// First pass: not landed yet, left pending.
+		f.mock.ExpectQuery(sqlListPending).WithArgs(int32(multisigReconcileBatch)).
+			WillReturnRows(sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h1", now, now))
+		n, err := f.svc.ReconcilePendingRuleChanges(ctx)
+		require.NoError(t, err)
+		assert.Zero(t, n)
+
+		// Second pass: it landed.
+		status = service.RPCStatusSuccess
+		f.mock.ExpectQuery(sqlListPending).
+			WillReturnRows(sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h1", now, now))
+		f.mock.ExpectQuery(sqlGetAccountByID).WithArgs(f.account.ID).
+			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(f.account.ID, uuid.New(), f.account.SmartAccountAddress, 1, "aabb", 1000))
+		f.mock.ExpectExec(sqlSetThreshold).WithArgs(f.account.ID, int32(2)).WillReturnResult(sqlmock.NewResult(0, 1))
+		f.mock.ExpectExec(sqlMembersPending).WithArgs(id, false).WillReturnResult(sqlmock.NewResult(0, 1))
+		n, err = f.svc.ReconcilePendingRuleChanges(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assert.Equal(t, 1, f.indexer.calls)
+		require.NoError(t, f.mock.ExpectationsWereMet())
+	})
+
+	tests := []struct {
+		name    string
+		status  string
+		txErr   error
+		row     func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows
+		expect  func(f *multisigChangeFixture, id uuid.UUID)
+		wantErr string
+	}{
+		{"failed on chain: cleared, nothing applied", service.RPCStatusFailed, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", now, now)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectExec(sqlMembersPending).WithArgs(id, false).WillReturnResult(sqlmock.NewResult(0, 1))
+			}, ""},
+		{"never found after a day: left to an operator", service.RPCStatusNotFound, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", old, old)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectExec(sqlMembersPending).WithArgs(id, false).WillReturnResult(sqlmock.NewResult(0, 1))
+			}, ""},
+		{"old proposal flagged just now, not found yet: kept", service.RPCStatusNotFound, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				// Approvals took days; execute flagged it a moment ago.
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", old, now)
+			}, nil, ""},
+		{"no flag time: falls back to the proposal's age", service.RPCStatusNotFound, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", old, nil)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectExec(sqlMembersPending).WithArgs(id, false).WillReturnResult(sqlmock.NewResult(0, 1))
+			}, ""},
+		{"no transaction hash: cleared", "", nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, nil, now, now)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectExec(sqlMembersPending).WithArgs(id, false).WillReturnResult(sqlmock.NewResult(0, 1))
+			}, ""},
+		{"transaction lookup fails: kept", "", errors.New("rpc down"),
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", now, now)
+			}, nil, "get transaction h"},
+		{"landed but the row write fails again: kept", service.RPCStatusSuccess, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", now, now)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectQuery(sqlGetAccountByID).
+					WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(f.account.ID, uuid.New(), f.account.SmartAccountAddress, 1, "aabb", 1000))
+				f.mock.ExpectExec(sqlSetThreshold).WillReturnError(errors.New("db down"))
+			}, "update threshold"},
+		{"account lookup fails: kept", service.RPCStatusSuccess, nil,
+			func(f *multisigChangeFixture, id uuid.UUID) *sqlmock.Rows {
+				return sqlmock.NewRows(pendingCols).AddRow(id, f.account.ID, MultisigOpSetThreshold, `{"threshold":2}`, "h", now, now)
+			},
+			func(f *multisigChangeFixture, id uuid.UUID) {
+				f.mock.ExpectQuery(sqlGetAccountByID).WillReturnError(errors.New("db down"))
+			}, "load multisig account"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMultisigChangeFixture(t)
+			id := uuid.New()
+			f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+				return &service.GetTxResult{Status: tc.status}, tc.txErr
+			}
+			f.mock.ExpectQuery(sqlListPending).WillReturnRows(tc.row(f, id))
+			if tc.expect != nil {
+				tc.expect(f, id)
+			}
+			n, err := f.svc.ReconcilePendingRuleChanges(ctx)
+			assert.Zero(t, n)
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 			} else {
 				require.ErrorContains(t, err, tc.wantErr)
 			}
+			assert.Zero(t, f.indexer.calls)
 			require.NoError(t, f.mock.ExpectationsWereMet())
 		})
 	}
+
+	t.Run("list fails", func(t *testing.T) {
+		f := newMultisigChangeFixture(t)
+		f.mock.ExpectQuery(sqlListPending).WillReturnError(errors.New("db down"))
+		_, err := f.svc.ReconcilePendingRuleChanges(ctx)
+		require.ErrorContains(t, err, "list pending multisig rule changes")
+	})
 }
 
 func TestCreateProposal_RuleChangeKinds(t *testing.T) {
@@ -376,7 +531,7 @@ func TestExecuteProposal_RuleChangeBookkeeping(t *testing.T) {
 			svc, mock := newMockMultisigProposalService(t, soroban, nil, nil, submitter)
 			mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 				WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-					AddRow(proposalID, accountID, userID, "C", MultisigOpSetThreshold, `{"threshold":2}`, "tx", `["`+entryB64+`"]`, 0, 0, "d", "p", 100000, "pending", nil, 1000))
+					AddRow(proposalID, accountID, userID, "C", MultisigOpSetThreshold, `{"threshold":2}`, "tx", `["`+entryB64+`"]`, 0, 0, "d", "p", 100000, "pending", nil, 1000, false, nil))
 			mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 				WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, smartAccountAddr, 1, "aabb", 1000))
 			mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_approvals").
@@ -386,17 +541,18 @@ func TestExecuteProposal_RuleChangeBookkeeping(t *testing.T) {
 			update := mock.ExpectExec(sqlSetThreshold).WithArgs(accountID, int32(2))
 			if failWrite {
 				update.WillReturnError(errors.New("db down"))
+				mock.ExpectExec(sqlMembersPending).WithArgs(proposalID, true).WillReturnResult(sqlmock.NewResult(0, 1))
 			} else {
 				update.WillReturnResult(sqlmock.NewResult(0, 1))
 			}
 
+			// F10: the change landed, so execute succeeds either way; a failed
+			// row write is reported as membersPending for the reconciler.
 			result, err := svc.ExecuteProposal(context.Background(), userID.String(), proposalID.String())
+			require.NoError(t, err)
 			assert.Equal(t, "deadbeef", result.Hash, "the landed transaction is always reported")
-			if failWrite {
-				require.ErrorIs(t, err, ErrMultisigMembersNotUpdated)
-			} else {
-				require.NoError(t, err)
-			}
+			assert.Equal(t, failWrite, result.MembersPending)
+			assert.Equal(t, MultisigOpSetThreshold, result.RuleChange, "reported for the execute audit")
 			require.NoError(t, mock.ExpectationsWereMet())
 		})
 	}

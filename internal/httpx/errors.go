@@ -79,4 +79,10 @@ const (
 
 	// ErrKeyMustPayOwnFees: the transaction is authorized by a session or allowance key, which Latch does not pay for.
 	ErrKeyMustPayOwnFees ErrorCode = "KEY_MUST_PAY_OWN_FEES"
+	// ErrRulesChanged: the account's rules changed since the transaction was built; rebuild it.
+	ErrRulesChanged ErrorCode = "RULES_CHANGED"
+	// ErrRuleLimitReached: the account holds the most rules, signers or policies its contract allows.
+	ErrRuleLimitReached ErrorCode = "RULE_LIMIT_REACHED"
+	// ErrRuleChangePending: the same rule was just built and may still be landing; confirm it or wait.
+	ErrRuleChangePending ErrorCode = "RULE_CHANGE_PENDING"
 )

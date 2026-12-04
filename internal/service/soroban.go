@@ -155,7 +155,7 @@ func (s *SorobanService) GetLatestLedger(ctx context.Context, rpcURL string) (in
 // ── getEvents ────────────────────────────────────────────────────────────────
 
 type GetEventsParams struct {
-	StartLedger int64           `json:"startLedger"`
+	StartLedger int64           `json:"startLedger,omitempty"` // omitted when paging by Cursor
 	Filters     []EventFilter   `json:"filters"`
 	Pagination  EventPagination `json:"pagination"`
 }
@@ -169,6 +169,9 @@ type EventFilter struct {
 // EventPagination bounds one getEvents page.
 type EventPagination struct {
 	Limit int `json:"limit"`
+	// Cursor resumes after the event with this id (a previous page's last
+	// event); StartLedger must then be left unset.
+	Cursor string `json:"cursor,omitempty"`
 }
 
 type EventsResult struct {

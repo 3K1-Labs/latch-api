@@ -29,6 +29,14 @@ type stubRuleAdmin struct {
 	change   webapp.RuleChangeInput
 	called   string
 	catalogN int
+	// ownerErr answers RequireOwner; gotOwner records what it was asked.
+	ownerErr error
+	gotOwner [3]string
+}
+
+func (s *stubRuleAdmin) RequireOwner(_ context.Context, userID, scope, account string) error {
+	s.gotOwner = [3]string{userID, scope, account}
+	return s.ownerErr
 }
 
 func (s *stubRuleAdmin) ListRules(context.Context, string) ([]webapp.RuleView, error) {
@@ -169,7 +177,7 @@ func TestContextRulesHandler_Builds(t *testing.T) {
 		svc := &stubRuleAdmin{result: webapp.RuleBuildResult{AlreadyConfigured: true, RuleID: 6}}
 		w := serveRule(t, contextRulesRouter(svc, &config.Config{}, &stubAudit{}), http.MethodDelete, "/sessions/6", withAdmin(nil))
 		require.Equal(t, http.StatusOK, w.Code)
-		assert.JSONEq(t, `{"data":{"already_configured":true,"rule_id":6,"rule_valid_until":null}}`, w.Body.String())
+		assert.JSONEq(t, `{"data":{"already_configured":true,"rule_id":6,"rule_valid_until":null,"expiry_differs":false}}`, w.Body.String())
 	})
 }
 
@@ -235,6 +243,10 @@ func TestContextRulesHandler_ServiceErrors(t *testing.T) {
 		{webapp.ErrRuleExpiryInvalid, http.StatusBadRequest, "RULE_EXPIRY_INVALID"},
 		{webapp.ErrRuleExists, http.StatusConflict, "RULE_EXISTS"},
 		{webapp.ErrKeyMustPayOwnFees, http.StatusForbidden, "KEY_MUST_PAY_OWN_FEES"},
+		{webapp.ErrUnknownAccount, http.StatusNotFound, "NOT_FOUND"},
+		{webapp.ErrRuleChangePending, http.StatusConflict, "RULE_CHANGE_PENDING"},
+		{fmt.Errorf("simulation failed: %w", &webapp.ContractError{Code: 3002, Kind: webapp.ErrRulesChanged}), http.StatusConflict, "RULES_CHANGED"},
+		{fmt.Errorf("simulation failed: %w", &webapp.ContractError{Code: 3011, Kind: webapp.ErrRuleLimitReached}), http.StatusBadRequest, "RULE_LIMIT_REACHED"},
 		{fmt.Errorf("%w: db", webapp.ErrRuleIndexFailed), http.StatusInternalServerError, "RULE_INDEX_FAILED"},
 		{service.ErrGaslessUnavailable, http.StatusServiceUnavailable, "BAD_GATEWAY"},
 		{errors.New("boom"), http.StatusInternalServerError, "INTERNAL_ERROR"},
@@ -309,4 +321,67 @@ func TestContextRulesHandler_ListRules(t *testing.T) {
 	assert.EqualValues(t, 2, policies[0].(map[string]any)["threshold"])
 	assert.Equal(t, []any{"play"}, policies[1].(map[string]any)["allowed_fns"])
 	assert.Equal(t, map[string]any{"limit_raw": "100", "period_ledgers": float64(17280), "spent_in_window_raw": "30"}, policies[2].(map[string]any)["spending_limit"])
+}
+
+// F3: every route checks the caller owns the account before doing anything.
+func TestContextRulesHandler_RequiresOwner(t *testing.T) {
+	routes := []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{http.MethodGet, "/rules?smart_account_address=" + testContractAddr, nil},
+		{http.MethodPost, "/sessions", withAdmin(map[string]any{"target_contract": "C", "session_public_key_hex": "1", "allowed_fns": []string{"a"}, "duration_seconds": 1})},
+		{http.MethodPost, "/sessions/1/extend", withAdmin(map[string]any{"duration_seconds": 1})},
+		{http.MethodDelete, "/sessions/1", withAdmin(nil)},
+		{http.MethodPost, "/allowances", withAdmin(map[string]any{"asset_id": "USDC", "spender_public_key_hex": "1", "limit": "1", "period": "day", "duration_seconds": 1})},
+		{http.MethodPut, "/allowances/1", withAdmin(map[string]any{"limit": "1"})},
+		{http.MethodPost, "/allowances/1/extend", withAdmin(map[string]any{"duration_seconds": 1})},
+		{http.MethodDelete, "/allowances/1", withAdmin(nil)},
+		{http.MethodPost, "/rules/confirm", map[string]any{"smart_account_address": testContractAddr, "tx_hash": "h"}},
+	}
+	cases := []struct {
+		name   string
+		err    error
+		status int
+	}{
+		{"someone else's account", webapp.ErrNotAccountOwner, http.StatusNotFound},
+		{"ownership check fails", errors.New("db down"), http.StatusInternalServerError},
+		{"owner", nil, http.StatusOK},
+	}
+	for _, tc := range cases {
+		for _, rt := range routes {
+			t.Run(tc.name+" "+rt.method+" "+rt.path, func(t *testing.T) {
+				svc := &stubRuleAdmin{ownerErr: tc.err, confirm: webapp.ConfirmRuleResult{Function: "add_context_rule"}}
+				w := serveRule(t, contextRulesRouter(svc, &config.Config{}, &recordingAudit{}), rt.method, rt.path, rt.body)
+				require.Equal(t, tc.status, w.Code, w.Body.String())
+				assert.Equal(t, [3]string{"uid", "", testContractAddr}, svc.gotOwner)
+				if tc.err != nil {
+					assert.Empty(t, svc.called, "nothing is read or built for a stranger")
+				}
+			})
+		}
+	}
+}
+
+// F12: confirm records the specific session/allowance action.
+func TestContextRulesHandler_ConfirmAuditAction(t *testing.T) {
+	tests := []struct {
+		res  webapp.ConfirmRuleResult
+		want service.AuditAction
+	}{
+		{webapp.ConfirmRuleResult{Function: "add_context_rule", Purpose: "session"}, service.ActionSessionCreated},
+		{webapp.ConfirmRuleResult{Function: "remove_context_rule", Purpose: "session"}, service.ActionSessionRevoked},
+		{webapp.ConfirmRuleResult{Function: "add_context_rule", Purpose: "allowance"}, service.ActionAllowanceCreated},
+		{webapp.ConfirmRuleResult{Function: "remove_context_rule", Purpose: "allowance"}, service.ActionAllowanceRevoked},
+		{webapp.ConfirmRuleResult{Function: "upgrade"}, service.ActionContextRuleChanged},
+	}
+	for _, tc := range tests {
+		t.Run(string(tc.want), func(t *testing.T) {
+			audit := &recordingAudit{}
+			w := serveRule(t, contextRulesRouter(&stubRuleAdmin{confirm: tc.res}, &config.Config{}, audit), http.MethodPost, "/rules/confirm",
+				map[string]any{"smart_account_address": testContractAddr, "tx_hash": "h"})
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, []string{string(tc.want)}, audit.actions)
+		})
+	}
 }

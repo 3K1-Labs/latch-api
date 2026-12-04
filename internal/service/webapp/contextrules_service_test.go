@@ -69,7 +69,7 @@ func newContextRulesService(t *testing.T, responses ...xdr.ScVal) *ContextRulesS
 		ptrs[i] = &responses[i]
 	}
 	rpc := &simulateReadFakeRPC{t: t, responses: ptrs}
-	return NewContextRulesService(rpc, "https://rpc.example.com")
+	return NewContextRulesService(rpc, "https://rpc.example.com", nil)
 }
 
 func TestDiscoverContextRule_Matched(t *testing.T) {
@@ -99,13 +99,11 @@ func TestDiscoverContextRule_FallsBackToDefault(t *testing.T) {
 	assert.Equal(t, ContextRuleDiscoveryDefault, discovery)
 }
 
-func TestDiscoverContextRule_FallbackWhenNoRules(t *testing.T) {
+func TestDiscoverContextRule_NoRulesIsAnError(t *testing.T) {
 	svc := newContextRulesService(t, scU32(0))
 
-	id, discovery, err := svc.DiscoverContextRule(context.Background(), testContractAddress(t), testContractAddress(t))
-	require.NoError(t, err)
-	assert.Equal(t, uint32(0), id)
-	assert.Equal(t, ContextRuleDiscoveryFallback, discovery)
+	_, _, err := svc.DiscoverContextRule(context.Background(), testContractAddress(t), testContractAddress(t))
+	require.ErrorIs(t, err, ErrNoUsableRule)
 }
 
 func TestDiscoverDefaultContextRule_Found(t *testing.T) {

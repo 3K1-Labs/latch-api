@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"context"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	db "github.com/latch/backend/internal/db/generated"
+	"github.com/latch/backend/internal/service"
+	"github.com/redis/go-redis/v9"
 	"github.com/stellar/go-stellar-sdk/strkey"
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -42,7 +46,52 @@ var (
 	// ErrRuleIndexFailed: the change landed on chain but recording it
 	// failed. Confirm is safe to retry.
 	ErrRuleIndexFailed = errors.New("rule change landed on chain but indexing it failed")
+	// ErrUnknownAccount: latch-api doesn't serve this smart account, so its
+	// rules are neither read nor indexed.
+	ErrUnknownAccount = errors.New("latch-api does not serve this smart account")
+	// ErrNotAccountOwner: the authenticated caller doesn't own the account.
+	ErrNotAccountOwner = errors.New("this smart account does not belong to the caller")
 )
+
+// RequireKnownAccount returns ErrUnknownAccount unless latch-api serves
+// account (it was deployed, registered or indexed here).
+func (s *RuleAdminService) RequireKnownAccount(ctx context.Context, account string) error {
+	known, err := s.q.IsKnownSmartAccount(ctx, account)
+	if err != nil {
+		return fmt.Errorf("check known account: %w", err)
+	}
+	if !known.Valid || !known.Bool {
+		return ErrUnknownAccount
+	}
+	return nil
+}
+
+// RequireOwner returns ErrNotAccountOwner unless the mobile caller owns
+// account: a wallet-scoped token is the wallet itself, and a user token must
+// be the user the account is registered to.
+func (s *RuleAdminService) RequireOwner(ctx context.Context, userID, scope, account string) error {
+	if scope == service.ScopeWallet {
+		if userID != account {
+			return ErrNotAccountOwner
+		}
+		return nil
+	}
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return ErrNotAccountOwner
+	}
+	owner, err := s.q.GetSmartAccountRegistrationUserID(ctx, account)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotAccountOwner
+	}
+	if err != nil {
+		return fmt.Errorf("get smart account registration: %w", err)
+	}
+	if owner != uid {
+		return ErrNotAccountOwner
+	}
+	return nil
+}
 
 // ledgerCloseSeconds is the network's target ledger close time, used to turn
 // a requested duration into a ledger count and back. Real close times vary,
@@ -88,10 +137,17 @@ type RuleAdminService struct {
 	indexer  accountIndexer
 	q        *db.Queries
 	cfg      RuleAdminConfig
+	intents  ruleIntentStore
 }
 
-func NewRuleAdminService(tx *TransactionService, rules *ContextRulesService, registry *PolicyRegistry, policies *PolicyReader, indexer accountIndexer, q *db.Queries, cfg RuleAdminConfig) *RuleAdminService {
-	return &RuleAdminService{tx: tx, rules: rules, registry: registry, policies: policies, indexer: indexer, q: q, cfg: cfg}
+// intents (Redis) blocks a duplicate session or allowance build while the
+// first may still be landing; nil turns that off.
+func NewRuleAdminService(tx *TransactionService, rules *ContextRulesService, registry *PolicyRegistry, policies *PolicyReader, indexer accountIndexer, q *db.Queries, cfg RuleAdminConfig, intents *redis.Client) *RuleAdminService {
+	s := &RuleAdminService{tx: tx, rules: rules, registry: registry, policies: policies, indexer: indexer, q: q, cfg: cfg}
+	if intents != nil {
+		s.intents = intents
+	}
+	return s
 }
 
 // AdminSigner is the owner key authorizing a change: a passkey
@@ -136,6 +192,9 @@ type RuleBuildResult struct {
 	RuleID uint32
 	// RuleValidUntil is the expiry ledger the build sets, if any.
 	RuleValidUntil *uint32
+	// ExpiryDiffers: AlreadyConfigured, but the existing rule expires more
+	// than an hour from the requested lifetime. The client can offer extend.
+	ExpiryDiffers bool
 }
 
 // adminState is what every build reads first: the account's rules, the
@@ -316,7 +375,8 @@ func (s *RuleAdminService) CreateSession(ctx context.Context, in CreateSessionIn
 			return RuleBuildResult{}, fmt.Errorf("read session %d: %w", rule.ID, err)
 		}
 		if sameSet(fns, in.AllowedFns) {
-			return RuleBuildResult{AlreadyConfigured: true, RuleID: rule.ID, RuleValidUntil: rule.ValidUntil}, nil
+			return RuleBuildResult{AlreadyConfigured: true, RuleID: rule.ID, RuleValidUntil: rule.ValidUntil,
+				ExpiryDiffers: s.expiryDiffers(st.ledger, in.Duration, rule.ValidUntil)}, nil
 		}
 		return RuleBuildResult{}, fmt.Errorf("%w: rule %d", ErrRuleExists, rule.ID)
 	}
@@ -341,6 +401,10 @@ func (s *RuleAdminService) CreateSession(ctx context.Context, in CreateSessionIn
 	}
 	built, err := s.build(ctx, st, fn)
 	if err != nil {
+		return RuleBuildResult{}, err
+	}
+	key := ruleIntentKey(in.SmartAccountAddress, RulePurposeSession, in.TargetContract, in.SessionPublicKeyHex)
+	if err := s.claimIntent(ctx, key, built.AuthDigestHex); err != nil {
 		return RuleBuildResult{}, err
 	}
 	return RuleBuildResult{BuildAuthTransactionResult: built, RuleValidUntil: &validUntil}, nil
@@ -430,7 +494,8 @@ func (s *RuleAdminService) CreateAllowance(ctx context.Context, in CreateAllowan
 			return RuleBuildResult{}, fmt.Errorf("read allowance %d: %w", rule.ID, err)
 		}
 		if data.SpendingLimit.Cmp(limit) == 0 && data.PeriodLedgers == period {
-			return RuleBuildResult{AlreadyConfigured: true, RuleID: rule.ID, RuleValidUntil: rule.ValidUntil}, nil
+			return RuleBuildResult{AlreadyConfigured: true, RuleID: rule.ID, RuleValidUntil: rule.ValidUntil,
+				ExpiryDiffers: s.expiryDiffers(st.ledger, in.Duration, rule.ValidUntil)}, nil
 		}
 		return RuleBuildResult{}, fmt.Errorf("%w: rule %d", ErrRuleExists, rule.ID)
 	}
@@ -455,6 +520,10 @@ func (s *RuleAdminService) CreateAllowance(ctx context.Context, in CreateAllowan
 	}
 	built, err := s.build(ctx, st, fn)
 	if err != nil {
+		return RuleBuildResult{}, err
+	}
+	key := ruleIntentKey(in.SmartAccountAddress, RulePurposeAllowance, asset.ContractID, in.SpenderPublicKeyHex)
+	if err := s.claimIntent(ctx, key, built.AuthDigestHex); err != nil {
 		return RuleBuildResult{}, err
 	}
 	return RuleBuildResult{BuildAuthTransactionResult: built, RuleValidUntil: &validUntil}, nil
@@ -615,6 +684,9 @@ type ConfirmRuleResult struct {
 	// RuleID is the rule the change applied to: the new rule's id for
 	// add_context_rule.
 	RuleID uint32
+	// Purpose is that rule's indexed purpose (session, allowance, ...), or
+	// "" when it isn't indexed.
+	Purpose string
 }
 
 // ConfirmRuleChange checks that txHash settled successfully and was an
@@ -634,8 +706,55 @@ func (s *RuleAdminService) ConfirmRuleChange(ctx context.Context, account, txHas
 	if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
 		return res, fmt.Errorf("%w: %w", ErrRuleIndexFailed, err)
 	}
-	slog.Info("context rule change confirmed", "smartAccountAddress", account, "function", res.Function, "ruleId", res.RuleID)
+	s.recordConfirmedTx(ctx, account, txHash, res)
+	s.describeConfirmed(ctx, account, &res)
+	slog.Info("context rule change confirmed", "smartAccountAddress", account, "function", res.Function, "ruleId", res.RuleID, "purpose", res.Purpose)
 	return res, nil
+}
+
+// recordConfirmedTx writes the transaction that created or removed a rule
+// onto its index row. A failure only loses that history.
+func (s *RuleAdminService) recordConfirmedTx(ctx context.Context, account, txHash string, res ConfirmRuleResult) {
+	ruleID := sql.NullInt64{Int64: int64(res.RuleID), Valid: true}
+	hash := sql.NullString{String: txHash, Valid: true}
+	var err error
+	switch res.Function {
+	case "add_context_rule":
+		err = s.q.SetContextRuleCreatedTx(ctx, db.SetContextRuleCreatedTxParams{SmartAccountAddress: account, RuleID: ruleID, CreatedTxHash: hash})
+	case "remove_context_rule":
+		err = s.q.SetContextRuleRemovedTx(ctx, db.SetContextRuleRemovedTxParams{SmartAccountAddress: account, RuleID: ruleID, RemovedTxHash: hash})
+	default:
+		return
+	}
+	if err != nil {
+		slog.Error("record rule change transaction", "smartAccountAddress", account, "ruleId", res.RuleID, "function", res.Function, "err", err)
+	}
+}
+
+// describeConfirmed fills in the purpose of the rule a confirmed change
+// applied to, from the fresh index, and clears the build intent a new
+// session or allowance held. A lookup failure only loses that detail.
+func (s *RuleAdminService) describeConfirmed(ctx context.Context, account string, res *ConfirmRuleResult) {
+	row, err := s.q.GetContextRuleByID(ctx, db.GetContextRuleByIDParams{
+		SmartAccountAddress: account,
+		RuleID:              sql.NullInt64{Int64: int64(res.RuleID), Valid: true},
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return
+	}
+	if err != nil {
+		slog.Error("read confirmed rule", "smartAccountAddress", account, "ruleId", res.RuleID, "err", err)
+		return
+	}
+	res.Purpose = row.Purpose
+	if res.Function != "add_context_rule" || (row.Purpose != RulePurposeSession && row.Purpose != RulePurposeAllowance) {
+		return
+	}
+	var signers []indexedSigner
+	if err := json.Unmarshal(row.Signers, &signers); err != nil || len(signers) == 0 {
+		return
+	}
+	s.releaseIntent(ctx, ruleIntentKey(account, row.Purpose, row.ScopeTarget.String, signers[0].KeyDataHex))
 }
 
 func (s *RuleAdminService) classifyAdminInvocation(inv decodedInvocation, account, meta string) (ConfirmRuleResult, error) {
@@ -728,6 +847,10 @@ func (s *RuleAdminService) ListRules(ctx context.Context, account string) ([]Rul
 		return nil, fmt.Errorf("list indexed rules: %w", err)
 	}
 	if len(rows) == 0 {
+		// Never index an address latch-api doesn't serve.
+		if err := s.RequireKnownAccount(ctx, account); err != nil {
+			return nil, err
+		}
 		if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
 			return nil, fmt.Errorf("index account: %w", err)
 		}

@@ -75,7 +75,7 @@ func main() {
 		log.Fatalf("policy registry: %v", err)
 	}
 	soroban := service.NewSorobanService()
-	indexer := webapp.NewContextRuleIndexer(webapp.NewContextRulesService(soroban, cfg.SorobanRPCURL), sqlDB, queries, registry)
+	indexer := webapp.NewContextRuleIndexer(webapp.NewContextRulesService(soroban, cfg.SorobanRPCURL, registry), sqlDB, queries, registry)
 
 	accounts, err := queries.ListKnownSmartAccounts(ctx)
 	if err != nil {

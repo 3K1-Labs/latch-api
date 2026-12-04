@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -210,6 +211,12 @@ type Config struct {
 	SessionPolicyAddress           string
 	SpendingLimitPolicyAddress     string
 
+	// ContextRuleFeaturesEnabled says this deployment offers sessions,
+	// allowances and multisig signer/threshold changes. On mainnet that
+	// requires their policy addresses; launching without them must be an
+	// explicit CONTEXT_RULE_FEATURES_ENABLED=false.
+	ContextRuleFeaturesEnabled bool
+
 	// ContextRuleSyncEnabled runs the background sweep that keeps
 	// webapp.context_rules in step with on-chain rule events.
 	ContextRuleSyncEnabled bool
@@ -321,8 +328,9 @@ func Load() (*Config, error) {
 		SessionPolicyAddress:           getEnv("SESSION_POLICY_ADDRESS", ""),
 		SpendingLimitPolicyAddress:     getEnv("SPENDING_LIMIT_POLICY_ADDRESS", ""),
 
-		ContextRuleSyncEnabled:  getEnvBool("CONTEXT_RULE_SYNC_ENABLED", true),
-		ContextRuleSyncInterval: time.Duration(getEnvInt("CONTEXT_RULE_SYNC_INTERVAL_SEC", 60)) * time.Second,
+		ContextRuleFeaturesEnabled: getEnvBool("CONTEXT_RULE_FEATURES_ENABLED", true),
+		ContextRuleSyncEnabled:     getEnvBool("CONTEXT_RULE_SYNC_ENABLED", true),
+		ContextRuleSyncInterval:    time.Duration(getEnvInt("CONTEXT_RULE_SYNC_INTERVAL_SEC", 60)) * time.Second,
 
 		SessionTargetAllowlist: splitCSV(getEnv("SESSION_TARGET_ALLOWLIST", "")),
 		RuleMinDuration:        time.Duration(getEnvInt("RULE_MIN_DURATION_SEC", 600)) * time.Second,
@@ -409,6 +417,14 @@ var requiredMainnetVars = []string{
 	"NEXT_PUBLIC_USDC_SAC_ADDRESS",
 }
 
+// requiredMainnetPolicyVars must also be set on mainnet while
+// ContextRuleFeaturesEnabled, so those features never start silently off.
+var requiredMainnetPolicyVars = []string{
+	"SESSION_POLICY_ADDRESS",
+	"SPENDING_LIMIT_POLICY_ADDRESS",
+	"THRESHOLD_POLICY_ADDRESS",
+}
+
 func validateNetwork(cfg *Config) error {
 	if cfg.Network != deploynet.Testnet && cfg.Network != deploynet.Mainnet {
 		return fmt.Errorf(`STELLAR_NETWORK must be "testnet" or "mainnet": each deployment serves exactly one network`)
@@ -418,7 +434,11 @@ func validateNetwork(cfg *Config) error {
 	}
 	if cfg.Network == deploynet.Mainnet {
 		var missing []string
-		for _, key := range requiredMainnetVars {
+		required := requiredMainnetVars
+		if cfg.ContextRuleFeaturesEnabled {
+			required = append(slices.Clone(required), requiredMainnetPolicyVars...)
+		}
+		for _, key := range required {
 			if os.Getenv(key) == "" {
 				missing = append(missing, key)
 			}

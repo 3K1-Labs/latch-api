@@ -53,7 +53,7 @@ func TestBuildSignersVecForSetup_DelegatedBadGAddress(t *testing.T) {
 
 // ── SetupSendRules ───────────────────────────────────────────────────────────
 
-func TestSetupSendRules_DiscoverContextRuleErr(t *testing.T) {
+func TestSetupSendRules_SelectRuleErr(t *testing.T) {
 	// delegated (not passkey): a passkey with a non-empty keyDataHex now
 	// resolves via FindRuleForSigner instead of DiscoverContextRule (see
 	// LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md R5) — delegated still exercises
@@ -63,7 +63,7 @@ func TestSetupSendRules_DiscoverContextRuleErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.SetupSendRules(context.Background(), SetupSendRulesInput{
@@ -73,7 +73,7 @@ func TestSetupSendRules_DiscoverContextRuleErr(t *testing.T) {
 		GAddress:            testGAddress,
 	}, []CatalogAsset{{AssetID: "USDC", ContractID: testContractAddress(t)}})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "discover context rule for")
+	assert.Contains(t, err.Error(), "select context rule for")
 }
 
 func TestSetupSendRules_VerifierNotConfigured(t *testing.T) {
@@ -159,7 +159,7 @@ func TestSetupSendRules_DiscoverDefaultContextRuleErr(t *testing.T) {
 		},
 		errAfter: 3,
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err = svc.SetupSendRules(context.Background(), SetupSendRulesInput{
@@ -188,7 +188,7 @@ func TestSetupSendRules_ResolveAdminBundlerDelegatedAuthErr(t *testing.T) {
 		},
 		errAfter: 5,
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.SetupSendRules(context.Background(), SetupSendRulesInput{
@@ -288,7 +288,7 @@ func TestSetupSwapRules_DiscoverDefaultContextRuleErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.SetupSwapRules(context.Background(), SetupSwapRulesInput{
@@ -307,7 +307,7 @@ func TestSetupSwapRules_RuleAtIDErr(t *testing.T) {
 		responses: []*xdr.ScVal{scValPtr(scU32(1)), scValPtr(buildTestRuleScVal("default", true, ""))},
 		errAfter:  3,
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.SetupSwapRules(context.Background(), SetupSwapRulesInput{
@@ -480,16 +480,4 @@ func TestSetupSwapRules_BuildSetupAuthTransactionErr(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "fetch bundler sequence")
-}
-
-// ── ruleAuthorizesSigner ─────────────────────────────────────────────────────
-
-func TestRuleAuthorizesSigner_DelegatedNoMatch(t *testing.T) {
-	rule := ContextRuleSummary{Signers: []ContextRuleSigner{{Kind: "Delegated", GAddress: "GOTHER"}}}
-	assert.False(t, ruleAuthorizesSigner(rule, "delegated", "", testGAddress))
-}
-
-func TestRuleAuthorizesSigner_ExternalVerifierMismatch(t *testing.T) {
-	rule := ContextRuleSummary{Signers: []ContextRuleSigner{{Kind: "External", VerifierAddress: "COTHER"}}}
-	assert.False(t, ruleAuthorizesSigner(rule, "passkey", "CVERIFIER", ""))
 }

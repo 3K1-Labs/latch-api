@@ -141,9 +141,12 @@ func (s *TransactionService) SubmitBatchAuthEntries(ctx context.Context, txXdrB6
 		return SubmitResult{}, fmt.Errorf("enforcing-mode simulation: %w", err)
 	}
 	if sim.Error != "" {
-		return SubmitResult{}, fmt.Errorf("auth validation failed: %s", sim.Error)
+		return SubmitResult{}, s.simulationError(ctx, authEntriesAccount(entries), "auth validation failed", sim.Error)
 	}
 	if sponsored {
+		if err := checkSponsoredWallet(wallet, entries); err != nil {
+			return SubmitResult{}, err
+		}
 		return submitSponsored(ctx, s.gasless, wallet, hostFunctions[0], entries)
 	}
 

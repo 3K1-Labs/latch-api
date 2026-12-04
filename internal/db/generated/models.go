@@ -185,11 +185,26 @@ type WebappContextRule struct {
 	UpdatedAt           time.Time       `json:"updated_at"`
 }
 
+type WebappContextRuleAccount struct {
+	SmartAccountAddress string    `json:"smart_account_address"`
+	IndexedLedger       int64     `json:"indexed_ledger"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
 type WebappContextRuleSync struct {
 	ID         bool      `json:"id"`
 	LastLedger int64     `json:"last_ledger"`
 	CreatedAt  time.Time `json:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type WebappContextRuleSyncRetry struct {
+	SmartAccountAddress string    `json:"smart_account_address"`
+	Attempts            int32     `json:"attempts"`
+	LastError           string    `json:"last_error"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 type WebappMultisigAccount struct {
@@ -269,6 +284,8 @@ type WebappMultisigProposal struct {
 	Status                     string         `json:"status"`
 	ExecutedTxHash             sql.NullString `json:"executed_tx_hash"`
 	CreatedAt                  int64          `json:"created_at"`
+	MembersPending             bool           `json:"members_pending"`
+	MembersPendingAt           sql.NullInt64  `json:"members_pending_at"`
 }
 
 type WebappNotification struct {

@@ -11,6 +11,49 @@ import (
 	"encoding/json"
 )
 
+const deleteContextRuleSyncRetry = `-- name: DeleteContextRuleSyncRetry :exec
+DELETE FROM webapp.context_rule_sync_retry WHERE smart_account_address = $1
+`
+
+func (q *Queries) DeleteContextRuleSyncRetry(ctx context.Context, smartAccountAddress string) error {
+	_, err := q.db.ExecContext(ctx, deleteContextRuleSyncRetry, smartAccountAddress)
+	return err
+}
+
+const getContextRuleByID = `-- name: GetContextRuleByID :one
+SELECT id, smart_account_address, rule_id, purpose, scope_kind, scope_target, name, valid_until_ledger, signers, policies, status, created_tx_hash, removed_tx_hash, created_at, updated_at FROM webapp.context_rules
+WHERE smart_account_address = $1 AND rule_id = $2
+`
+
+type GetContextRuleByIDParams struct {
+	SmartAccountAddress string        `json:"smart_account_address"`
+	RuleID              sql.NullInt64 `json:"rule_id"`
+}
+
+// One indexed rule, live or removed: what confirm reports a change applied to.
+func (q *Queries) GetContextRuleByID(ctx context.Context, arg GetContextRuleByIDParams) (WebappContextRule, error) {
+	row := q.db.QueryRowContext(ctx, getContextRuleByID, arg.SmartAccountAddress, arg.RuleID)
+	var i WebappContextRule
+	err := row.Scan(
+		&i.ID,
+		&i.SmartAccountAddress,
+		&i.RuleID,
+		&i.Purpose,
+		&i.ScopeKind,
+		&i.ScopeTarget,
+		&i.Name,
+		&i.ValidUntilLedger,
+		&i.Signers,
+		&i.Policies,
+		&i.Status,
+		&i.CreatedTxHash,
+		&i.RemovedTxHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getContextRuleSyncLedger = `-- name: GetContextRuleSyncLedger :one
 SELECT last_ledger FROM webapp.context_rule_sync WHERE id
 `
@@ -111,6 +154,35 @@ func (q *Queries) ListBackupSignerRuleIDs(ctx context.Context, smartAccountAddre
 	return items, nil
 }
 
+const listContextRuleSyncRetries = `-- name: ListContextRuleSyncRetries :many
+SELECT smart_account_address FROM webapp.context_rule_sync_retry
+ORDER BY updated_at
+LIMIT $1
+`
+
+func (q *Queries) ListContextRuleSyncRetries(ctx context.Context, limit int32) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listContextRuleSyncRetries, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var smart_account_address string
+		if err := rows.Scan(&smart_account_address); err != nil {
+			return nil, err
+		}
+		items = append(items, smart_account_address)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listKnownSmartAccounts = `-- name: ListKnownSmartAccounts :many
 SELECT smart_account_address::TEXT AS smart_account_address FROM smart_account_registrations
 UNION
@@ -146,6 +218,22 @@ func (q *Queries) ListKnownSmartAccounts(ctx context.Context) ([]string, error) 
 	return items, nil
 }
 
+const lockContextRuleAccount = `-- name: LockContextRuleAccount :one
+INSERT INTO webapp.context_rule_accounts (smart_account_address, indexed_ledger)
+VALUES ($1, 0)
+ON CONFLICT (smart_account_address) DO UPDATE SET updated_at = webapp.context_rule_accounts.updated_at
+RETURNING indexed_ledger
+`
+
+// Takes the account's index watermark row for update (creating it at 0 the
+// first time) and returns the ledger its index was last read at.
+func (q *Queries) LockContextRuleAccount(ctx context.Context, smartAccountAddress string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, lockContextRuleAccount, smartAccountAddress)
+	var indexed_ledger int64
+	err := row.Scan(&indexed_ledger)
+	return indexed_ledger, err
+}
+
 const markAccountContextRulesRemoved = `-- name: MarkAccountContextRulesRemoved :exec
 UPDATE webapp.context_rules
 SET status = 'removed', updated_at = NOW()
@@ -160,6 +248,102 @@ func (q *Queries) MarkAccountContextRulesRemoved(ctx context.Context, smartAccou
 	return err
 }
 
+const queueKnownAccountsForSync = `-- name: QueueKnownAccountsForSync :execrows
+INSERT INTO webapp.context_rule_sync_retry (smart_account_address, attempts, last_error)
+SELECT a.smart_account_address, 0, 'rule event history expired' FROM (
+  SELECT smart_account_address::TEXT AS smart_account_address FROM smart_account_registrations
+  UNION
+  SELECT smart_account_address::TEXT FROM webapp.smart_accounts WHERE deployed = 1
+  UNION
+  SELECT smart_account_address::TEXT FROM webapp.multisig_accounts
+  UNION
+  SELECT smart_account_address::TEXT FROM webapp.context_rules
+) a
+ON CONFLICT (smart_account_address) DO NOTHING
+`
+
+// After the event history the sync needed has expired, queue every known
+// account for a re-index through the retry set (attempts start at 0).
+func (q *Queries) QueueKnownAccountsForSync(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, queueKnownAccountsForSync)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordContextRuleSyncFailure = `-- name: RecordContextRuleSyncFailure :one
+INSERT INTO webapp.context_rule_sync_retry (smart_account_address, last_error)
+VALUES ($1, $2)
+ON CONFLICT (smart_account_address) DO UPDATE SET
+  attempts   = webapp.context_rule_sync_retry.attempts + 1,
+  last_error = EXCLUDED.last_error,
+  updated_at = NOW()
+RETURNING attempts
+`
+
+type RecordContextRuleSyncFailureParams struct {
+	SmartAccountAddress string `json:"smart_account_address"`
+	LastError           string `json:"last_error"`
+}
+
+func (q *Queries) RecordContextRuleSyncFailure(ctx context.Context, arg RecordContextRuleSyncFailureParams) (int32, error) {
+	row := q.db.QueryRowContext(ctx, recordContextRuleSyncFailure, arg.SmartAccountAddress, arg.LastError)
+	var attempts int32
+	err := row.Scan(&attempts)
+	return attempts, err
+}
+
+const setContextRuleAccountLedger = `-- name: SetContextRuleAccountLedger :exec
+UPDATE webapp.context_rule_accounts
+SET indexed_ledger = $2, updated_at = NOW()
+WHERE smart_account_address = $1
+`
+
+type SetContextRuleAccountLedgerParams struct {
+	SmartAccountAddress string `json:"smart_account_address"`
+	IndexedLedger       int64  `json:"indexed_ledger"`
+}
+
+func (q *Queries) SetContextRuleAccountLedger(ctx context.Context, arg SetContextRuleAccountLedgerParams) error {
+	_, err := q.db.ExecContext(ctx, setContextRuleAccountLedger, arg.SmartAccountAddress, arg.IndexedLedger)
+	return err
+}
+
+const setContextRuleCreatedTx = `-- name: SetContextRuleCreatedTx :exec
+UPDATE webapp.context_rules
+SET created_tx_hash = $3, updated_at = NOW()
+WHERE smart_account_address = $1 AND rule_id = $2 AND created_tx_hash IS NULL
+`
+
+type SetContextRuleCreatedTxParams struct {
+	SmartAccountAddress string         `json:"smart_account_address"`
+	RuleID              sql.NullInt64  `json:"rule_id"`
+	CreatedTxHash       sql.NullString `json:"created_tx_hash"`
+}
+
+func (q *Queries) SetContextRuleCreatedTx(ctx context.Context, arg SetContextRuleCreatedTxParams) error {
+	_, err := q.db.ExecContext(ctx, setContextRuleCreatedTx, arg.SmartAccountAddress, arg.RuleID, arg.CreatedTxHash)
+	return err
+}
+
+const setContextRuleRemovedTx = `-- name: SetContextRuleRemovedTx :exec
+UPDATE webapp.context_rules
+SET removed_tx_hash = $3, updated_at = NOW()
+WHERE smart_account_address = $1 AND rule_id = $2 AND removed_tx_hash IS NULL
+`
+
+type SetContextRuleRemovedTxParams struct {
+	SmartAccountAddress string         `json:"smart_account_address"`
+	RuleID              sql.NullInt64  `json:"rule_id"`
+	RemovedTxHash       sql.NullString `json:"removed_tx_hash"`
+}
+
+func (q *Queries) SetContextRuleRemovedTx(ctx context.Context, arg SetContextRuleRemovedTxParams) error {
+	_, err := q.db.ExecContext(ctx, setContextRuleRemovedTx, arg.SmartAccountAddress, arg.RuleID, arg.RemovedTxHash)
+	return err
+}
+
 const setContextRuleSyncLedger = `-- name: SetContextRuleSyncLedger :exec
 INSERT INTO webapp.context_rule_sync (id, last_ledger) VALUES (TRUE, $1)
 ON CONFLICT (id) DO UPDATE SET last_ledger = EXCLUDED.last_ledger, updated_at = NOW()
@@ -168,6 +352,30 @@ ON CONFLICT (id) DO UPDATE SET last_ledger = EXCLUDED.last_ledger, updated_at = 
 func (q *Queries) SetContextRuleSyncLedger(ctx context.Context, lastLedger int64) error {
 	_, err := q.db.ExecContext(ctx, setContextRuleSyncLedger, lastLedger)
 	return err
+}
+
+const tryContextRuleSyncLock = `-- name: TryContextRuleSyncLock :one
+SELECT pg_try_advisory_lock(727001)::BOOLEAN AS locked
+`
+
+// Session-level advisory lock held for one sync sweep, so only one instance
+// sweeps at a time. Run it and the unlock on the same connection.
+func (q *Queries) TryContextRuleSyncLock(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tryContextRuleSyncLock)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
+}
+
+const unlockContextRuleSync = `-- name: UnlockContextRuleSync :one
+SELECT pg_advisory_unlock(727001)::BOOLEAN AS unlocked
+`
+
+func (q *Queries) UnlockContextRuleSync(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, unlockContextRuleSync)
+	var unlocked bool
+	err := row.Scan(&unlocked)
+	return unlocked, err
 }
 
 const upsertActiveContextRule = `-- name: UpsertActiveContextRule :exec

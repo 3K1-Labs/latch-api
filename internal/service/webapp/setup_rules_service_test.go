@@ -27,7 +27,7 @@ func newTestTransactionServiceWithContextRules(t *testing.T, rpc sorobanRPC, con
 	require.NoError(t, err)
 	verifierAddr := testContractAddress(t)
 	ed25519VerifierAddr := testContractAddress(t)
-	return NewTransactionService(withForwardRPC(t, rpc), bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, testContractAddress(t), &fakeGasless{}, nil)
+	return NewTransactionService(withForwardRPC(t, rpc), bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, testContractAddress(t), &fakeGasless{}, nil, nil)
 }
 
 // ── SetupSendRules ───────────────────────────────────────────────────────────
@@ -68,20 +68,14 @@ func TestSetupSendRules_MatchedRuleWrongSignerStillMissing(t *testing.T) {
 	authEntryB64, err := xdr.MarshalBase64(authEntry)
 	require.NoError(t, err)
 
-	// DiscoverContextRule(asset): count=1, getRule(0)=send-usdc (matches by
-	// contract, but its only signer is a *different* delegated G-address) →
-	// RuleAtID(0) re-fetch shows the same rule → signer not authorized →
-	// still missing, a new rule must be created for our signer.
-	// DiscoverDefaultContextRule: count=1, getRule(0)=send-usdc (not
-	// default) → falls back to rule 0 as a last resort.
-	// resolveAdminBundlerDelegatedAuth: RuleAtID(0)=send-usdc (no admin
-	// bundler-delegated signer since its sole signer isn't ours).
-	contextRules := newContextRulesService(t,
-		scU32(1), buildTestRuleScVal("send-usdc", false, assetContractAddr, otherSignerScVal),
-		buildTestRuleScVal("send-usdc", false, assetContractAddr, otherSignerScVal),
-		scU32(1), buildTestRuleScVal("send-usdc", false, assetContractAddr, otherSignerScVal),
-		buildTestRuleScVal("send-usdc", false, assetContractAddr, otherSignerScVal),
-	)
+	// SelectRule(asset): count=2, rule 0 (Default, another signer) and rule
+	// 1 (send-usdc, another signer): neither lists our signer, so the asset
+	// is still missing and a new rule is built for it.
+	// DiscoverDefaultContextRule: count=2, rule 0 (the admin rule).
+	// resolveAdminBundlerDelegatedAuth: RuleAtID(0).
+	admin := buildTestRuleScVal("default", true, "", otherSignerScVal)
+	send := buildTestRuleScVal("send-usdc", false, assetContractAddr, otherSignerScVal)
+	contextRules := newContextRulesService(t, scU32(2), admin, send, scU32(2), admin, admin)
 
 	rpc := &fakeSorobanRPC{
 		sequenceFn: func(ctx context.Context, rpcURL, address string) (int64, error) { return 100, nil },

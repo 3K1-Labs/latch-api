@@ -124,7 +124,7 @@ func TestRefuseKeyAuthorized(t *testing.T) {
 
 	t.Run("rule read fails", func(t *testing.T) {
 		f := setup(t)
-		f.svc.tx.contextRules = NewContextRulesService(&errAfterNFakeRPC{t: t, errAfter: 0}, "https://rpc.example.com")
+		f.svc.tx.contextRules = NewContextRulesService(&errAfterNFakeRPC{t: t, errAfter: 0}, "https://rpc.example.com", nil)
 		err := f.svc.tx.refuseKeyAuthorized(ctx, []xdr.SorobanAuthorizationEntry{signed(t, f.account, 2)})
 		require.ErrorContains(t, err, "read context rule 2")
 	})
@@ -149,8 +149,72 @@ func TestRuleChangeAction(t *testing.T) {
 		"remove_policy":                   ActionPolicyRemoved,
 		"set_threshold":                   ActionThresholdUpdated,
 		"set_spending_limit":              ActionSpendingLimitUpdated,
+		"upgrade":                         ActionContextRuleChanged, // F12: no longer a spending-limit change
 	}
 	for fn, want := range tests {
-		assert.Equal(t, want, RuleChangeAction(fn), fn)
+		assert.Equal(t, want, RuleChangeAction(fn, ""), fn)
+		assert.Equal(t, want, RuleChangeAction(fn, "admin"), fn)
 	}
+
+	// F12: a session or allowance rule's add and remove are recorded as such.
+	purposeTests := []struct {
+		fn, purpose string
+		want        AuditAction
+	}{
+		{"add_context_rule", "session", ActionSessionCreated},
+		{"remove_context_rule", "session", ActionSessionRevoked},
+		{"add_context_rule", "allowance", ActionAllowanceCreated},
+		{"remove_context_rule", "allowance", ActionAllowanceRevoked},
+		{"update_context_rule_valid_until", "session", ActionContextRuleExpiryUpdated},
+		{"set_spending_limit", "allowance", ActionSpendingLimitUpdated},
+	}
+	for _, tc := range purposeTests {
+		assert.Equal(t, tc.want, RuleChangeAction(tc.fn, tc.purpose), tc.fn+"/"+tc.purpose)
+	}
+}
+
+// F13: the mobile relay's contract allowlist can't name a wallet, so a
+// sponsored rule change (an allowance limit update, a wallet admin call)
+// is recognised from the envelope instead.
+func TestIsSponsoredRuleChange(t *testing.T) {
+	f := newRuleAdminFixture(t)
+	wallet, err := scAddress(f.account)
+	require.NoError(t, err)
+	spendID, err := contractIDFromAddress(f.spendPolicy)
+	require.NoError(t, err)
+	walletID, err := contractIDFromAddress(f.account)
+	require.NoError(t, err)
+	otherID, err := contractIDFromAddress(testContractAddress(t))
+	require.NoError(t, err)
+	rule := scMap(scMapEntry("id", scU32(2)))
+	envelope := func(fns ...xdr.HostFunction) string {
+		ops := make([]xdr.Operation, len(fns))
+		for i, fn := range fns {
+			ops[i] = xdr.Operation{Body: xdr.OperationBody{Type: xdr.OperationTypeInvokeHostFunction, InvokeHostFunctionOp: &xdr.InvokeHostFunctionOp{HostFunction: fn}}}
+		}
+		b64, err := xdr.MarshalBase64(xdr.TransactionEnvelope{Type: xdr.EnvelopeTypeEnvelopeTypeTx, V1: &xdr.TransactionV1Envelope{Tx: xdr.Transaction{
+			SourceAccount: xdr.MustMuxedAddress(testGAddress), Operations: ops,
+		}}})
+		require.NoError(t, err)
+		return b64
+	}
+	limitUpdate := invokeContractHostFunction(spendID, "set_spending_limit", scI128(0, 5), rule, wallet)
+
+	assert.True(t, f.svc.tx.IsSponsoredRuleChange(envelope(limitUpdate)), "allowance limit update")
+	assert.True(t, f.svc.tx.IsSponsoredRuleChange(envelope(invokeContractHostFunction(walletID, "remove_context_rule", scU32(3)))), "wallet admin call")
+	assert.False(t, f.svc.tx.IsSponsoredRuleChange(envelope(invokeContractHostFunction(otherID, "transfer", wallet, wallet, scI128(0, 1)))), "a dApp call")
+	assert.False(t, f.svc.tx.IsSponsoredRuleChange(envelope(limitUpdate, limitUpdate)), "a batch")
+	assert.False(t, f.svc.tx.IsSponsoredRuleChange("not xdr"))
+	noOps, err := xdr.MarshalBase64(xdr.TransactionEnvelope{Type: xdr.EnvelopeTypeEnvelopeTypeTx, V1: &xdr.TransactionV1Envelope{Tx: xdr.Transaction{
+		SourceAccount: xdr.MustMuxedAddress(testGAddress),
+	}}})
+	require.NoError(t, err)
+	assert.False(t, f.svc.tx.IsSponsoredRuleChange(noOps))
+	payment := xdr.TransactionEnvelope{Type: xdr.EnvelopeTypeEnvelopeTypeTx, V1: &xdr.TransactionV1Envelope{Tx: xdr.Transaction{
+		SourceAccount: xdr.MustMuxedAddress(testGAddress),
+		Operations:    []xdr.Operation{{Body: xdr.OperationBody{Type: xdr.OperationTypeBumpSequence, BumpSequenceOp: &xdr.BumpSequenceOp{}}}},
+	}}}
+	paymentB64, err := xdr.MarshalBase64(payment)
+	require.NoError(t, err)
+	assert.False(t, f.svc.tx.IsSponsoredRuleChange(paymentB64))
 }

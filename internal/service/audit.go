@@ -57,10 +57,31 @@ const (
 	ActionPolicyRemoved            AuditAction = "policy_removed"
 	ActionThresholdUpdated         AuditAction = "threshold_updated"
 	ActionSpendingLimitUpdated     AuditAction = "spending_limit_updated"
+	// ActionContextRuleChanged is a confirmed admin call with no more
+	// specific action.
+	ActionContextRuleChanged AuditAction = "context_rule_changed"
+	// Session and allowance lifecycle: a confirmed add or remove of a rule
+	// whose indexed purpose is session or allowance.
+	ActionSessionCreated   AuditAction = "session_created"
+	ActionSessionRevoked   AuditAction = "session_revoked"
+	ActionAllowanceCreated AuditAction = "allowance_created"
+	ActionAllowanceRevoked AuditAction = "allowance_revoked"
 )
 
 // RuleChangeAction is the audit action for a confirmed contract function.
-func RuleChangeAction(function string) AuditAction {
+// purpose is the affected rule's indexed purpose: adding or removing a
+// session or allowance rule records that specifically.
+func RuleChangeAction(function, purpose string) AuditAction {
+	switch {
+	case function == "add_context_rule" && purpose == "session":
+		return ActionSessionCreated
+	case function == "remove_context_rule" && purpose == "session":
+		return ActionSessionRevoked
+	case function == "add_context_rule" && purpose == "allowance":
+		return ActionAllowanceCreated
+	case function == "remove_context_rule" && purpose == "allowance":
+		return ActionAllowanceRevoked
+	}
 	switch function {
 	case "add_context_rule":
 		return ActionContextRuleAdded
@@ -80,8 +101,10 @@ func RuleChangeAction(function string) AuditAction {
 		return ActionPolicyRemoved
 	case "set_threshold":
 		return ActionThresholdUpdated
-	default:
+	case "set_spending_limit":
 		return ActionSpendingLimitUpdated
+	default:
+		return ActionContextRuleChanged
 	}
 }
 

@@ -17,14 +17,22 @@ const docTemplate = `{
     "paths": {
         "/api/accounts": {
             "get": {
-                "description": "Returns every smart account (seed and passkey wallets) owned by the session user.",
+                "description": "Returns every smart account this session has proved a signer credential for via a WebAuthn ceremony — never every wallet the cookie's user row happens to own. Pass ?credentialId= to narrow to the single wallet for that passkey; it must itself have been proved by this session (the query param is not treated as proof).",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "accounts"
                 ],
-                "summary": "List the session user's smart accounts",
+                "summary": "List the session's proved smart accounts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "base64url WebAuthn credential ID to filter by",
+                        "name": "credentialId",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -36,7 +44,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -62,7 +70,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.setActiveAccountRequest"
+                            "$ref": "#/definitions/webapp.setActiveAccountRequest"
                         }
                     }
                 ],
@@ -77,7 +85,67 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/accounts/{smartAccountAddress}/signers/passkey/register": {
+            "post": {
+                "description": "Verifies a WebAuthn registration ceremony and records the new credential as a pending signer of an existing smart account, without deploying anything. The caller must already hold a credential that's an authorized signer of the target account. The signer isn't authorized on-chain until POST /api/smart-account/add-signer's built transaction is signed (by an existing signer) and submitted, then confirmed via POST /api/smart-account/add-signer/confirm.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "webauthn"
+                ],
+                "summary": "Attach a second passkey as a pending backup signer",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Existing smart account address",
+                        "name": "smartAccountAddress",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "WebAuthn attestation response",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.finishRegistrationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -97,13 +165,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.counterResponse"
+                            "$ref": "#/definitions/webapp.counterResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -129,7 +197,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -155,7 +223,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.deployAccountRequest"
+                            "$ref": "#/definitions/webapp.deployAccountRequest"
                         }
                     }
                 ],
@@ -170,7 +238,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -196,7 +264,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.draftAccountRequest"
+                            "$ref": "#/definitions/webapp.draftAccountRequest"
                         }
                     }
                 ],
@@ -211,7 +279,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -237,7 +305,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.registerAccountRequest"
+                            "$ref": "#/definitions/webapp.registerAccountRequest"
                         }
                     }
                 ],
@@ -252,7 +320,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -288,13 +356,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -319,7 +387,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -355,7 +423,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -385,7 +453,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.updateDraftThresholdRequest"
+                            "$ref": "#/definitions/webapp.updateDraftThresholdRequest"
                         }
                     }
                 ],
@@ -400,13 +468,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -442,19 +510,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -487,7 +555,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.draftMemberRequest"
+                            "$ref": "#/definitions/webapp.draftMemberRequest"
                         }
                     }
                 ],
@@ -502,19 +570,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -556,7 +624,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -592,13 +660,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -629,7 +697,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -644,25 +712,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -694,7 +762,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishAuthenticationRequest"
+                            "$ref": "#/definitions/webapp.finishAuthenticationRequest"
                         }
                     }
                 ],
@@ -709,19 +777,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -753,7 +821,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -768,25 +836,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -819,7 +887,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishRegistrationRequest"
+                            "$ref": "#/definitions/webapp.finishRegistrationRequest"
                         }
                     }
                 ],
@@ -834,19 +902,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -882,7 +950,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -914,7 +982,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.draftMemberRequest"
+                            "$ref": "#/definitions/webapp.draftMemberRequest"
                         }
                     }
                 ],
@@ -929,19 +997,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -972,7 +1040,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -987,19 +1055,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1031,7 +1099,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishAuthenticationRequest"
+                            "$ref": "#/definitions/webapp.finishAuthenticationRequest"
                         }
                     }
                 ],
@@ -1046,13 +1114,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1083,7 +1151,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -1098,19 +1166,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1143,7 +1211,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishRegistrationRequest"
+                            "$ref": "#/definitions/webapp.finishRegistrationRequest"
                         }
                     }
                 ],
@@ -1158,13 +1226,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1199,19 +1267,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
             },
             "post": {
-                "description": "Builds an unsigned operation against a multisig smart account and stores it as a pending proposal awaiting signer approvals. operationKind must be \"sac_transfer\" (asset transfer) or \"counter_increment\" (contract call).",
+                "description": "Builds an unsigned operation against a multisig smart account and stores it as a pending proposal awaiting signer approvals. operationKind must be \"sac_transfer\" (asset transfer), \"counter_increment\" (contract call), or one signer or threshold change: \"set_threshold\" (threshold), \"add_signer\" (newMember) or \"remove_signer\" (memberId). A change to both the signers and the threshold at once is not supported until the contracts provide a single call for it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1229,7 +1297,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.createProposalRequest"
+                            "$ref": "#/definitions/webapp.createProposalRequest"
                         }
                     }
                 ],
@@ -1244,19 +1312,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1292,7 +1360,7 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1325,7 +1393,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.approveDelegatedBeginRequest"
+                            "$ref": "#/definitions/webapp.approveDelegatedBeginRequest"
                         }
                     }
                 ],
@@ -1340,19 +1408,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1385,7 +1453,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.approveDelegatedFinishRequest"
+                            "$ref": "#/definitions/webapp.approveDelegatedFinishRequest"
                         }
                     }
                 ],
@@ -1400,19 +1468,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1444,7 +1512,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.approveWebauthnRequest"
+                            "$ref": "#/definitions/webapp.approveWebauthnRequest"
                         }
                     }
                 ],
@@ -1459,19 +1527,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1507,13 +1575,13 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1549,13 +1617,147 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notifications": {
+            "get": {
+                "description": "Newest first. Pass the cursor from the previous page's nextCursor to continue; omit for the first page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "List the caller's activity notifications",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Opaque pagination cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default and max 50)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notifications/read-all": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Mark every notification read",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notifications/unread-count": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Get the caller's unread notification count",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/notifications/{id}/read": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Mark one notification read",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Notification id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1584,19 +1786,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.onRampIntentResponse"
+                            "$ref": "#/definitions/webapp.onRampIntentResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1627,7 +1829,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.updateOnRampIntentRequest"
+                            "$ref": "#/definitions/webapp.updateOnRampIntentRequest"
                         }
                     }
                 ],
@@ -1635,25 +1837,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.onRampIntentResponse"
+                            "$ref": "#/definitions/webapp.onRampIntentResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1681,13 +1883,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.onRampPoolResponse"
+                            "$ref": "#/definitions/webapp.onRampPoolResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1713,7 +1915,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.createOnRampSessionRequest"
+                            "$ref": "#/definitions/webapp.createOnRampSessionRequest"
                         }
                     }
                 ],
@@ -1721,25 +1923,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.onRampSessionResponse"
+                            "$ref": "#/definitions/webapp.onRampSessionResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "502": {
                         "description": "Bad Gateway",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1765,7 +1967,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.backupPasskeyRequest"
+                            "$ref": "#/definitions/webapp.backupPasskeyRequest"
                         }
                     }
                 ],
@@ -1773,25 +1975,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.backupPasskeyResponse"
+                            "$ref": "#/definitions/webapp.backupPasskeyResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1817,7 +2019,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.createSignPayloadRequest"
+                            "$ref": "#/definitions/webapp.createSignPayloadRequest"
                         }
                     }
                 ],
@@ -1825,19 +2027,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.createSignPayloadResponse"
+                            "$ref": "#/definitions/webapp.createSignPayloadResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1866,25 +2068,332 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.createSignPayloadRequest"
+                            "$ref": "#/definitions/webapp.createSignPayloadRequest"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "410": {
                         "description": "Gone",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/add-signer": {
+            "post": {
+                "description": "Builds (but does not submit) an add_context_rule call giving an already-attached backup credential its own dedicated Default context rule (not a second signer on the existing one — see AddSigner's Go doc comment). The caller must already hold a credential that's an authorized signer of the account. The owner then signs with an existing passkey and submits via POST /api/transaction/submit-webauthn, then confirms via POST /api/smart-account/add-signer/confirm.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a transaction adding a second passkey as a signer",
+                "parameters": [
+                    {
+                        "description": "Target account and the backup passkey's key data",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.addSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/add-signer/confirm": {
+            "post": {
+                "description": "Independently re-fetches txHash from the network, verifies it settled successfully and actually invoked add_context_rule with the expected arguments, then persists the new dedicated context rule id and indexes the backup credential in passkey_credentials so a fresh device can restore with it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted add_context_rule call and index the new signer",
+                "parameters": [
+                    {
+                        "description": "The submitted transaction's hash and the signer being confirmed",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.confirmAddSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/allowances": {
+            "post": {
+                "description": "Builds add_context_rule letting spenderPublicKeyHex (ed25519) transfer up to limit of assetId per period (day, week or month) until durationSeconds from now. Returns alreadyConfigured with ruleId when the same rule exists, with expiryDiffers true when it expires more than an hour from the requested durationSeconds (offer extend). Answers 409 rule_change_pending when the same rule was built in the last few minutes and may still be landing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance rule",
+                "parameters": [
+                    {
+                        "description": "Allowance parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.createAllowanceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/allowances/{ruleId}": {
+            "put": {
+                "description": "Builds set_spending_limit on the spending-limit policy for allowance ruleId.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance limit change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "ruleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New limit",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.updateAllowanceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Builds remove_context_rule for allowance ruleId. Only allowance rules can be removed through this route.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance revoke",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "ruleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Account and owner signer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.revokeRuleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/allowances/{ruleId}/extend": {
+            "post": {
+                "description": "Builds update_context_rule_valid_until setting allowance ruleId to expire durationSeconds from now.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance expiry change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "ruleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New lifetime",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.extendRuleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1933,13 +2442,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -1982,13 +2491,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2031,13 +2540,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2056,12 +2565,12 @@ const docTemplate = `{
                 "summary": "Deploy a smart account for a delegated G-address",
                 "parameters": [
                     {
-                        "description": "Delegated G-address",
+                        "description": "delegated G-address",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.deployDelegatedSmartAccountRequest"
+                            "$ref": "#/definitions/webapp.deployDelegatedSmartAccountRequest"
                         }
                     }
                 ],
@@ -2076,13 +2585,363 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/remove-signer": {
+            "post": {
+                "description": "Builds (but does not submit) a remove_context_rule call dropping a backup signer's entire dedicated context rule. Refuses to target the account's original rule, or if it would remove the caller's own only signer. The caller then signs with the account's original passkey and submits via POST /api/transaction/submit-webauthn, then confirms via POST /api/smart-account/remove-signer/confirm.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a transaction removing a signer",
+                "parameters": [
+                    {
+                        "description": "Target account and the signer credential to remove",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.removeSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/remove-signer/confirm": {
+            "post": {
+                "description": "Independently re-fetches txHash, verifies it settled successfully and actually invoked remove_context_rule with the expected arguments, then deletes the credential's account_signers and passkey_credentials rows.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted remove_context_rule call and drop the signer's index",
+                "parameters": [
+                    {
+                        "description": "The submitted transaction's hash and the signer being removed",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.confirmRemoveSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/rules": {
+            "get": {
+                "description": "Returns the account's live context rules from the rule index (indexing it first if needed), each with purpose, scope, signers, expiry and its policies' current settings read from chain.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "List a smart account's context rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Smart account C-address",
+                        "name": "smartAccountAddress",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Network (defaults to this deployment's)",
+                        "name": "network",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/rules/confirm": {
+            "post": {
+                "description": "Re-fetches txHash, checks it settled successfully and was a rule or policy change on smartAccountAddress, then re-reads the account's rules from chain into the index. Safe to retry; rule_index_failed means the change landed and only the retry is needed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted context-rule change",
+                "parameters": [
+                    {
+                        "description": "Account and transaction hash",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.confirmRuleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/sessions": {
+            "post": {
+                "description": "Builds add_context_rule giving sessionPublicKeyHex (ed25519) permission to call only allowedFns on targetContract until durationSeconds from now. The owner signs and submits it, then calls /api/smart-account/rules/confirm.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session key rule",
+                "parameters": [
+                    {
+                        "description": "Session parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.createSessionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/sessions/{ruleId}": {
+            "delete": {
+                "description": "Builds remove_context_rule for session ruleId. Only session rules can be removed through this route.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session revoke",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Session rule id",
+                        "name": "ruleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Account and owner signer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.revokeRuleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/smart-account/sessions/{ruleId}/extend": {
+            "post": {
+                "description": "Builds update_context_rule_valid_until setting session ruleId to expire durationSeconds from now.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session expiry change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Session rule id",
+                        "name": "ruleId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New lifetime",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/webapp.extendRuleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2108,7 +2967,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.setupSendRulesRequest"
+                            "$ref": "#/definitions/webapp.setupSendRulesRequest"
                         }
                     }
                 ],
@@ -2123,7 +2982,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2149,7 +3008,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.setupSwapRulesRequest"
+                            "$ref": "#/definitions/webapp.setupSwapRulesRequest"
                         }
                     }
                 ],
@@ -2164,7 +3023,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2214,13 +3073,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2244,7 +3103,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.deploySmartAccountRequest"
+                            "$ref": "#/definitions/webapp.deploySmartAccountRequest"
                         }
                     }
                 ],
@@ -2259,13 +3118,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2291,7 +3150,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.buildCounterRequest"
+                            "$ref": "#/definitions/webapp.buildCounterRequest"
                         }
                     }
                 ],
@@ -2306,7 +3165,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2332,7 +3191,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.buildDelegatedCounterRequest"
+                            "$ref": "#/definitions/webapp.buildDelegatedCounterRequest"
                         }
                     }
                 ],
@@ -2347,7 +3206,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2373,7 +3232,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.buildSendRequest"
+                            "$ref": "#/definitions/webapp.buildSendRequest"
                         }
                     }
                 ],
@@ -2388,13 +3247,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2420,7 +3279,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.buildSwapRequest"
+                            "$ref": "#/definitions/webapp.buildSwapRequest"
                         }
                     }
                 ],
@@ -2435,13 +3294,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2467,7 +3326,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.prepareSignRequest"
+                            "$ref": "#/definitions/webapp.prepareSignRequest"
                         }
                     }
                 ],
@@ -2482,7 +3341,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2508,7 +3367,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.relayRequest"
+                            "$ref": "#/definitions/handler.relayRequest"
                         }
                     }
                 ],
@@ -2516,19 +3375,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.relayResponse"
+                            "$ref": "#/definitions/handler.relayResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "502": {
                         "description": "Bad Gateway",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -2554,7 +3413,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.simulateRequest"
+                            "$ref": "#/definitions/handler.simulateRequest"
                         }
                     }
                 ],
@@ -2562,25 +3421,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.simulateDataResponse"
+                            "$ref": "#/definitions/handler.simulateDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "422": {
                         "description": "Simulation returned an error from the RPC",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.simulateDataResponse"
+                            "$ref": "#/definitions/handler.simulateDataResponse"
                         }
                     },
                     "502": {
                         "description": "Bad Gateway",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -2606,7 +3465,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.submitDelegatedRequest"
+                            "$ref": "#/definitions/webapp.submitDelegatedRequest"
                         }
                     }
                 ],
@@ -2621,7 +3480,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2647,7 +3506,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.submitWebAuthnRequest"
+                            "$ref": "#/definitions/webapp.submitWebAuthnRequest"
                         }
                     }
                 ],
@@ -2662,7 +3521,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2687,7 +3546,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -2702,13 +3561,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2734,7 +3593,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishAuthenticationRequest"
+                            "$ref": "#/definitions/webapp.finishAuthenticationRequest"
                         }
                     }
                 ],
@@ -2749,7 +3608,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2775,7 +3634,7 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2800,7 +3659,7 @@ const docTemplate = `{
                         "name": "body",
                         "in": "body",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.beginCeremonyRequest"
+                            "$ref": "#/definitions/webapp.beginCeremonyRequest"
                         }
                     }
                 ],
@@ -2815,13 +3674,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2847,7 +3706,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.finishRegistrationRequest"
+                            "$ref": "#/definitions/webapp.finishRegistrationRequest"
                         }
                     }
                 ],
@@ -2862,13 +3721,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler_webapp.webappErrorResponse"
+                            "$ref": "#/definitions/webapp.webappErrorResponse"
                         }
                     }
                 }
@@ -2893,19 +3752,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.accountsListDataResponse"
+                            "$ref": "#/definitions/handler.accountsListDataResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -2936,7 +3795,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.createDepositIntentRequest"
+                            "$ref": "#/definitions/handler.createDepositIntentRequest"
                         }
                     }
                 ],
@@ -2944,31 +3803,31 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.depositIntentDataResponse"
+                            "$ref": "#/definitions/handler.depositIntentDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3002,37 +3861,37 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.depositStatusDataResponse"
+                            "$ref": "#/definitions/handler.depositStatusDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "503": {
                         "description": "Service Unavailable",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3063,7 +3922,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.registerAccountRequest"
+                            "$ref": "#/definitions/handler.registerAccountRequest"
                         }
                     }
                 ],
@@ -3071,25 +3930,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3115,7 +3974,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.walletChallengeRequest"
+                            "$ref": "#/definitions/handler.walletChallengeRequest"
                         }
                     }
                 ],
@@ -3130,13 +3989,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3167,7 +4026,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.logoutRequest"
+                            "$ref": "#/definitions/handler.logoutRequest"
                         }
                     }
                 ],
@@ -3175,19 +4034,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3213,7 +4072,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.refreshRequest"
+                            "$ref": "#/definitions/handler.refreshRequest"
                         }
                     }
                 ],
@@ -3221,25 +4080,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.tokenDataResponse"
+                            "$ref": "#/definitions/handler.tokenDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3265,7 +4124,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.registerRequest"
+                            "$ref": "#/definitions/handler.registerRequest"
                         }
                     }
                 ],
@@ -3273,19 +4132,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3311,7 +4170,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.walletSignInRequest"
+                            "$ref": "#/definitions/handler.walletSignInRequest"
                         }
                     }
                 ],
@@ -3326,19 +4185,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3364,7 +4223,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.verifyRequest"
+                            "$ref": "#/definitions/handler.verifyRequest"
                         }
                     }
                 ],
@@ -3372,25 +4231,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.tokenDataResponse"
+                            "$ref": "#/definitions/handler.tokenDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3415,19 +4274,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.backupExistsDataResponse"
+                            "$ref": "#/definitions/handler.backupExistsDataResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3456,7 +4315,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.storeBackupRequest"
+                            "$ref": "#/definitions/handler.storeBackupRequest"
                         }
                     }
                 ],
@@ -3464,25 +4323,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3511,7 +4370,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.storeBackupRequest"
+                            "$ref": "#/definitions/handler.storeBackupRequest"
                         }
                     }
                 ],
@@ -3519,25 +4378,25 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3577,19 +4436,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3617,7 +4476,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.createCosignRequest"
+                            "$ref": "#/definitions/handler.createCosignRequest"
                         }
                     }
                 ],
@@ -3632,19 +4491,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3684,19 +4543,19 @@ const docTemplate = `{
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3727,25 +4586,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3782,7 +4641,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.addSignatureRequest"
+                            "$ref": "#/definitions/handler.addSignatureRequest"
                         }
                     }
                 ],
@@ -3797,25 +4656,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3852,7 +4711,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.markSubmittedRequest"
+                            "$ref": "#/definitions/handler.markSubmittedRequest"
                         }
                     }
                 ],
@@ -3860,31 +4719,138 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/devices": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Register a device for activity-notification push",
+                "parameters": [
+                    {
+                        "description": "Expo push token",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.registerPushDeviceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.messageDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/devices/{token}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "devices"
+                ],
+                "summary": "Remove a registered device (logout hygiene)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Push token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.messageDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3941,25 +4907,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.historyDataResponse"
+                            "$ref": "#/definitions/handler.historyDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -3999,19 +4965,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4039,7 +5005,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.announceMembershipRequest"
+                            "$ref": "#/definitions/handler.announceMembershipRequest"
                         }
                     }
                 ],
@@ -4054,19 +5020,275 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notifications": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Newest first. Pass the cursor from the previous page's next_cursor to continue; omit for the first page.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "List the caller's activity notifications",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Opaque pagination cursor from a previous page",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default and max 50)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notifications/read-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Mark every notification read",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.messageDataResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notifications/unread-count": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Get the caller's unread notification count",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/notifications/{id}/read": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "notifications"
+                ],
+                "summary": "Mark one notification read",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Notification id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.messageDataResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/passkey-credentials/challenge": {
+            "post": {
+                "description": "Issues a single-use nonce, not bound to any credential — the caller runs a\nWebAuthn \"get\" ceremony with no allowCredentials and finds out which credential\nanswered from the result. Sign the nonce with it and pass the assertion to\nPOST /v1/passkey-credentials/lookup.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "passkey-credentials"
+                ],
+                "summary": "Get a nonce to prove possession of a passkey for recovery lookup",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/passkey-credentials/lookup": {
+            "post": {
+                "description": "Verifies the assertion against the credential's registered public key and\nreturns the smart account it deployed, plus the label the app showed for it.\nThe same generic error covers an unknown credential, an invalid/expired nonce,\nand a bad signature, so the endpoint can't be used to test guessed credential IDs.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "passkey-credentials"
+                ],
+                "summary": "Recover a wallet's address and label from a passkey assertion",
+                "parameters": [
+                    {
+                        "description": "WebAuthn get() assertion",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.lookupPasskeyCredentialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4103,13 +5325,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.pricesDataResponse"
+                            "$ref": "#/definitions/handler.pricesDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4135,7 +5357,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.stellarPricesLookupRequest"
+                            "$ref": "#/definitions/handler.stellarPricesLookupRequest"
                         }
                     }
                 ],
@@ -4143,13 +5365,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.stellarPricesLookupDataResponse"
+                            "$ref": "#/definitions/handler.stellarPricesLookupDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4179,7 +5401,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.registerPushTokenRequest"
+                            "$ref": "#/definitions/handler.registerPushTokenRequest"
                         }
                     }
                 ],
@@ -4187,25 +5409,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4238,25 +5460,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4281,25 +5503,25 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.blobDataResponse"
+                            "$ref": "#/definitions/handler.blobDataResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4325,7 +5547,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.initiateRecoveryRequest"
+                            "$ref": "#/definitions/handler.initiateRecoveryRequest"
                         }
                     }
                 ],
@@ -4333,13 +5555,13 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.messageDataResponse"
+                            "$ref": "#/definitions/handler.messageDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4365,7 +5587,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.verifyRecoveryRequest"
+                            "$ref": "#/definitions/handler.verifyRecoveryRequest"
                         }
                     }
                 ],
@@ -4373,25 +5595,356 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.recoveryTokenDataResponse"
+                            "$ref": "#/definitions/handler.recoveryTokenDataResponse"
                         }
                     },
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/allowances": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds add_context_rule letting spender_public_key_hex (ed25519) transfer up to limit of asset_id per period (day, week or month) until duration_seconds from now. Submit and confirm as for sessions. Returns already_configured with expiry_differs as for sessions, and 409 RULE_CHANGE_PENDING for a duplicate build in flight.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance rule",
+                "parameters": [
+                    {
+                        "description": "Allowance parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.createAllowanceV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/allowances/{rule_id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds set_spending_limit on the spending-limit policy for allowance rule_id. Submit and confirm as for sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance limit change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "rule_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New limit",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.updateAllowanceV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds remove_context_rule for allowance rule_id. Only allowance rules can be removed through this route.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance revoke",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "rule_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Account and owner signer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.revokeRuleV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/allowances/{rule_id}/extend": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds update_context_rule_valid_until setting allowance rule_id to expire duration_seconds from now.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build an allowance expiry change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Allowance rule id",
+                        "name": "rule_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New lifetime",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.extendRuleV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/backup-signer/confirm-add": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Independently re-fetches tx_hash from the network, verifies it settled successfully and actually invoked add_signer with the expected arguments, then persists the returned signer_id and indexes the backup signer's key data in passkey_credentials so a fresh device can restore with it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted backup-signer add_signer call and index it",
+                "parameters": [
+                    {
+                        "description": "Submitted transaction hash and the signer being confirmed",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.confirmAddBackupSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/backup-signer/confirm-remove": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Independently re-fetches tx_hash, verifies it settled successfully and actually invoked remove_signer with the expected arguments, then deletes the credential's passkey_credentials row.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted backup-signer remove_signer call and drop its index",
+                "parameters": [
+                    {
+                        "description": "Submitted transaction hash and the signer being removed",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.confirmRemoveBackupSignerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4417,7 +5970,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.deployChallengeRequest"
+                            "$ref": "#/definitions/handler.deployChallengeRequest"
                         }
                     }
                 ],
@@ -4432,13 +5985,13 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4469,7 +6022,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.deployEd25519Request"
+                            "$ref": "#/definitions/handler.deployEd25519Request"
                         }
                     }
                 ],
@@ -4484,19 +6037,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4527,7 +6080,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.deployGAddressRequest"
+                            "$ref": "#/definitions/handler.deployGAddressRequest"
                         }
                     }
                 ],
@@ -4542,19 +6095,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4585,7 +6138,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.deployMultisigRequest"
+                            "$ref": "#/definitions/handler.deployMultisigRequest"
                         }
                     }
                 ],
@@ -4600,19 +6153,294 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/rules": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the account's live context rules from the rule index (indexing the account first if needed), each with its purpose, scope, signers, expiry and its policies' current settings read from chain.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "List a smart account's context rules",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Smart account C-address",
+                        "name": "smart_account_address",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Network (defaults to this deployment's)",
+                        "name": "network",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/rules/confirm": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Re-fetches tx_hash, checks it settled successfully and was a rule or policy change on smart_account_address, then re-reads the account's rules from chain into the index. Safe to retry; RULE_INDEX_FAILED means the change landed and only the retry is needed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Confirm a submitted context-rule change",
+                "parameters": [
+                    {
+                        "description": "Account and transaction hash",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.confirmRuleV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/sessions": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds add_context_rule giving session_public_key_hex (ed25519) permission to call only allowed_fns on target_contract until duration_seconds from now. The owner signs it with their admin key, submits it via /v1/transaction/submit, then calls /v1/smart-account/rules/confirm. Returns already_configured with the rule id when the same session exists, with expiry_differs true when that rule expires more than an hour from the requested duration (offer extend). Answers 409 RULE_CHANGE_PENDING when the same session was built in the last few minutes and may still be landing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session key rule",
+                "parameters": [
+                    {
+                        "description": "Session parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.createSessionV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/sessions/{rule_id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds remove_context_rule for session rule_id. Only session rules can be removed through this route. Submit and confirm as for sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session revoke",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Session rule id",
+                        "name": "rule_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Account and owner signer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.revokeRuleV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/smart-account/sessions/{rule_id}/extend": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds update_context_rule_valid_until setting session rule_id to expire duration_seconds from now.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "smart-account"
+                ],
+                "summary": "Build a session expiry change",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Session rule id",
+                        "name": "rule_id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New lifetime",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.extendRuleV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4643,7 +6471,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.deployWebauthnRequest"
+                            "$ref": "#/definitions/handler.deployWebauthnRequest"
                         }
                     }
                 ],
@@ -4658,19 +6486,135 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/transaction/build-send": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds a send from a smart account wrapped in FeeForwarder.forward(): the wallet pays the network fee in XLM, or USDC when XLM can't cover it. Returns the auth entries to sign and the maximum fee.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transaction"
+                ],
+                "summary": "Build a user-paid send",
+                "parameters": [
+                    {
+                        "description": "Send parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.buildSendV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/transaction/build-swap": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds an Aquarius swap_chained from a smart account wrapped in FeeForwarder.forward(); token-in counts toward the fee-token balance check.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transaction"
+                ],
+                "summary": "Build a user-paid swap",
+                "parameters": [
+                    {
+                        "description": "Swap parameters",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.buildSwapV1Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4711,7 +6655,7 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4742,7 +6686,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.submitTransactionRequest"
+                            "$ref": "#/definitions/handler.submitTransactionRequest"
                         }
                     }
                 ],
@@ -4757,19 +6701,19 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4809,25 +6753,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "404": {
                         "description": "Not Found",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4862,7 +6806,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.storeWCKBundleRequest"
+                            "$ref": "#/definitions/handler.storeWCKBundleRequest"
                         }
                     }
                 ],
@@ -4877,25 +6821,25 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "409": {
                         "description": "Conflict",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
-                            "$ref": "#/definitions/internal_handler.apiErrorResponse"
+                            "$ref": "#/definitions/handler.apiErrorResponse"
                         }
                     }
                 }
@@ -4903,131 +6847,26 @@ const docTemplate = `{
         }
     },
     "definitions": {
-        "github_com_latch_backend_internal_service.AssetIdentity": {
-            "type": "object",
-            "required": [
-                "type"
-            ],
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "contract_id": {
-                    "type": "string"
-                },
-                "issuer": {
-                    "type": "string"
-                },
-                "type": {
-                    "$ref": "#/definitions/github_com_latch_backend_internal_service.AssetKind"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.AssetKind": {
-            "type": "string",
-            "enum": [
-                "native",
-                "classic",
-                "contract"
-            ],
-            "x-enum-varnames": [
-                "AssetKindNative",
-                "AssetKindClassic",
-                "AssetKindContract"
-            ]
-        },
-        "github_com_latch_backend_internal_service.PriceData": {
-            "type": "object",
-            "properties": {
-                "change_24h": {
-                    "description": "percentage, e.g. -1.23",
-                    "type": "number"
-                },
-                "price": {
-                    "description": "price in the requested currency as string, e.g. \"0.1423\"",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.StellarPriceData": {
-            "type": "object",
-            "properties": {
-                "change_24h": {
-                    "type": "number",
-                    "x-nullable": true
-                },
-                "price": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.PushRegistration": {
-            "type": "object",
-            "properties": {
-                "blind_signer_id": {
-                    "type": "string"
-                },
-                "queue_index": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.RPCResourceConfig": {
-            "type": "object",
-            "properties": {
-                "instructionLeeway": {
-                    "type": "integer"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.RestorePreamble": {
-            "type": "object",
-            "properties": {
-                "minResourceFee": {
-                    "type": "string"
-                },
-                "transactionData": {
-                    "description": "base64 XDR SorobanTransactionData for the restore tx",
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_latch_backend_internal_service.SimResultEntry": {
-            "type": "object",
-            "properties": {
-                "auth": {
-                    "description": "base64 XDR SorobanAuthorizationEntry values",
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "xdr": {
-                    "description": "base64 XDR return value (ScVal)",
-                    "type": "string"
-                }
-            }
-        },
-        "internal_handler.accountsListDataResponse": {
+        "handler.accountsListDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.accountsListResponse"
+                    "$ref": "#/definitions/handler.accountsListResponse"
                 }
             }
         },
-        "internal_handler.accountsListResponse": {
+        "handler.accountsListResponse": {
             "type": "object",
             "properties": {
                 "accounts": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler.smartAccountResponse"
+                        "$ref": "#/definitions/handler.smartAccountResponse"
                     }
                 }
             }
         },
-        "internal_handler.addSignatureRequest": {
+        "handler.addSignatureRequest": {
             "type": "object",
             "required": [
                 "auth_entry_xdr",
@@ -5042,7 +6881,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.announceMembershipRequest": {
+        "handler.announceMembershipRequest": {
             "type": "object",
             "required": [
                 "member_blind_ids",
@@ -5060,7 +6899,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.apiErrorBody": {
+        "handler.apiErrorBody": {
             "type": "object",
             "properties": {
                 "code": {
@@ -5073,23 +6912,23 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.apiErrorResponse": {
+        "handler.apiErrorResponse": {
             "type": "object",
             "properties": {
                 "error": {
-                    "$ref": "#/definitions/internal_handler.apiErrorBody"
+                    "$ref": "#/definitions/handler.apiErrorBody"
                 }
             }
         },
-        "internal_handler.backupExistsDataResponse": {
+        "handler.backupExistsDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.backupExistsResponse"
+                    "$ref": "#/definitions/handler.backupExistsResponse"
                 }
             }
         },
-        "internal_handler.backupExistsResponse": {
+        "handler.backupExistsResponse": {
             "type": "object",
             "properties": {
                 "exists": {
@@ -5098,15 +6937,100 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.blobDataResponse": {
+        "handler.blobDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.encryptedBlobResponse"
+                    "$ref": "#/definitions/handler.encryptedBlobResponse"
                 }
             }
         },
-        "internal_handler.clientEncryptedBlob": {
+        "handler.buildSendV1Request": {
+            "type": "object",
+            "required": [
+                "amount",
+                "recipient",
+                "signer_type",
+                "smart_account_address"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "asset_id": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "description": "PublicKeyHex is an ed25519 signer's public key, so the send signs under\nthat exact key's rule.",
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.buildSwapV1Request": {
+            "type": "object",
+            "required": [
+                "amount_in_raw",
+                "amount_out_min_raw",
+                "signer_type",
+                "smart_account_address",
+                "swap_chain_xdr",
+                "token_in_contract_id"
+            ],
+            "properties": {
+                "amount_in_raw": {
+                    "type": "string"
+                },
+                "amount_out_min_raw": {
+                    "type": "string"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "router_contract_id": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "swap_chain_xdr": {
+                    "type": "string"
+                },
+                "token_in_contract_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.clientEncryptedBlob": {
             "type": "object",
             "properties": {
                 "authTag": {
@@ -5126,7 +7050,132 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.createCosignRequest": {
+        "handler.confirmAddBackupSignerRequest": {
+            "type": "object",
+            "required": [
+                "key_data_hex",
+                "smart_account_address",
+                "tx_hash"
+            ],
+            "properties": {
+                "context_rule_id": {
+                    "type": "integer"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "seq": {
+                    "type": "integer"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "tx_hash": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.confirmRemoveBackupSignerRequest": {
+            "type": "object",
+            "required": [
+                "key_data_hex",
+                "signer_id",
+                "smart_account_address",
+                "tx_hash"
+            ],
+            "properties": {
+                "context_rule_id": {
+                    "type": "integer"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "signer_id": {
+                    "type": "integer"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "tx_hash": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.confirmRuleV1Request": {
+            "type": "object",
+            "required": [
+                "smart_account_address",
+                "tx_hash"
+            ],
+            "properties": {
+                "network": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "tx_hash": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.createAllowanceV1Request": {
+            "type": "object",
+            "required": [
+                "asset_id",
+                "duration_seconds",
+                "limit",
+                "period",
+                "signer_type",
+                "smart_account_address",
+                "spender_public_key_hex"
+            ],
+            "properties": {
+                "asset_id": {
+                    "type": "string"
+                },
+                "duration_seconds": {
+                    "type": "integer"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "period": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "spender_public_key_hex": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.createCosignRequest": {
             "type": "object",
             "required": [
                 "network",
@@ -5150,7 +7199,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.createDepositIntentRequest": {
+        "handler.createDepositIntentRequest": {
             "type": "object",
             "required": [
                 "smart_account_address"
@@ -5177,7 +7226,53 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.deployChallengeRequest": {
+        "handler.createSessionV1Request": {
+            "type": "object",
+            "required": [
+                "allowed_fns",
+                "duration_seconds",
+                "session_public_key_hex",
+                "signer_type",
+                "smart_account_address",
+                "target_contract"
+            ],
+            "properties": {
+                "allowed_fns": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "duration_seconds": {
+                    "type": "integer"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "type": "string"
+                },
+                "session_public_key_hex": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                },
+                "target_contract": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.deployChallengeRequest": {
             "type": "object",
             "required": [
                 "key_ref",
@@ -5195,7 +7290,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.deployEd25519Request": {
+        "handler.deployEd25519Request": {
             "type": "object",
             "required": [
                 "proof",
@@ -5206,14 +7301,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "proof": {
-                    "$ref": "#/definitions/internal_handler.deployProof"
+                    "$ref": "#/definitions/handler.deployProof"
                 },
                 "public_key_hex": {
                     "type": "string"
                 }
             }
         },
-        "internal_handler.deployGAddressRequest": {
+        "handler.deployGAddressRequest": {
             "type": "object",
             "required": [
                 "g_address",
@@ -5227,11 +7322,11 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "proof": {
-                    "$ref": "#/definitions/internal_handler.deployProof"
+                    "$ref": "#/definitions/handler.deployProof"
                 }
             }
         },
-        "internal_handler.deployMultisigRequest": {
+        "handler.deployMultisigRequest": {
             "type": "object",
             "required": [
                 "proof",
@@ -5246,7 +7341,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "proof": {
-                    "$ref": "#/definitions/internal_handler.deployProof"
+                    "$ref": "#/definitions/handler.deployProof"
                 },
                 "proof_key_ref": {
                     "type": "string"
@@ -5261,7 +7356,7 @@ const docTemplate = `{
                 "signers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler.deployMultisigSigner"
+                        "$ref": "#/definitions/handler.deployMultisigSigner"
                     }
                 },
                 "threshold": {
@@ -5269,7 +7364,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.deployMultisigSigner": {
+        "handler.deployMultisigSigner": {
             "type": "object",
             "required": [
                 "type"
@@ -5289,7 +7384,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.deployProof": {
+        "handler.deployProof": {
             "type": "object",
             "required": [
                 "nonce",
@@ -5311,7 +7406,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.deployWebauthnRequest": {
+        "handler.deployWebauthnRequest": {
             "type": "object",
             "required": [
                 "key_data_hex",
@@ -5321,15 +7416,22 @@ const docTemplate = `{
                 "key_data_hex": {
                     "type": "string"
                 },
+                "label": {
+                    "description": "Label and Seq feed the passkey-credential recovery index (see\npasskeyCredentialRegisterService) so a device that only regains this\npasskey — via iCloud Keychain / Google Password Manager sync — can\nrecover the wallet's address and name later. Both optional: omitting\nthem still deploys the account, just without a recoverable label.",
+                    "type": "string"
+                },
                 "network": {
                     "type": "string"
                 },
                 "proof": {
-                    "$ref": "#/definitions/internal_handler.deployProof"
+                    "$ref": "#/definitions/handler.deployProof"
+                },
+                "seq": {
+                    "type": "integer"
                 }
             }
         },
-        "internal_handler.depositForwardResponse": {
+        "handler.depositForwardResponse": {
             "type": "object",
             "properties": {
                 "amount": {
@@ -5352,15 +7454,15 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.depositIntentDataResponse": {
+        "handler.depositIntentDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.depositIntentResponse"
+                    "$ref": "#/definitions/handler.depositIntentResponse"
                 }
             }
         },
-        "internal_handler.depositIntentResponse": {
+        "handler.depositIntentResponse": {
             "type": "object",
             "properties": {
                 "expires_at": {
@@ -5381,7 +7483,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.depositStatusDataResponse": {
+        "handler.depositStatusDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
@@ -5389,44 +7491,46 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.depositStatusResponse": {
-            "type": "object",
-            "properties": {
-                "c_address": {
-                    "type": "string"
-                },
-                "expires_at": {
-                    "type": "string"
-                },
-                "forwards": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/internal_handler.depositForwardResponse"
-                    }
-                },
-                "intent_id": {
-                    "type": "string"
-                },
-                "memo_id": {
-                    "type": "string"
-                },
-                "pool_address": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_handler.encryptedBlobResponse": {
+        "handler.encryptedBlobResponse": {
             "type": "object",
             "properties": {
                 "encrypted_blob": {
-                    "$ref": "#/definitions/internal_handler.clientEncryptedBlob"
+                    "$ref": "#/definitions/handler.clientEncryptedBlob"
                 }
             }
         },
-        "internal_handler.historyDataInner": {
+        "handler.extendRuleV1Request": {
+            "type": "object",
+            "required": [
+                "duration_seconds",
+                "signer_type",
+                "smart_account_address"
+            ],
+            "properties": {
+                "duration_seconds": {
+                    "type": "integer"
+                },
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.historyDataInner": {
             "type": "object",
             "properties": {
                 "network": {
@@ -5442,15 +7546,15 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.historyDataResponse": {
+        "handler.historyDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.historyDataInner"
+                    "$ref": "#/definitions/handler.historyDataInner"
                 }
             }
         },
-        "internal_handler.initiateRecoveryRequest": {
+        "handler.initiateRecoveryRequest": {
             "type": "object",
             "required": [
                 "email"
@@ -5462,7 +7566,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.logoutRequest": {
+        "handler.logoutRequest": {
             "type": "object",
             "required": [
                 "refresh_token"
@@ -5473,7 +7577,34 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.markSubmittedRequest": {
+        "handler.lookupPasskeyCredentialRequest": {
+            "type": "object",
+            "required": [
+                "authenticator_data",
+                "client_data_json",
+                "credential_id",
+                "nonce",
+                "signature"
+            ],
+            "properties": {
+                "authenticator_data": {
+                    "type": "string"
+                },
+                "client_data_json": {
+                    "type": "string"
+                },
+                "credential_id": {
+                    "type": "string"
+                },
+                "nonce": {
+                    "type": "string"
+                },
+                "signature": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.markSubmittedRequest": {
             "type": "object",
             "required": [
                 "tx_hash"
@@ -5484,15 +7615,15 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.messageDataResponse": {
+        "handler.messageDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.messageResponse"
+                    "$ref": "#/definitions/handler.messageResponse"
                 }
             }
         },
-        "internal_handler.messageResponse": {
+        "handler.messageResponse": {
             "type": "object",
             "properties": {
                 "message": {
@@ -5501,42 +7632,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.stellarPricesLookupDataResponse": {
-            "type": "object",
-            "properties": {
-                "currency": {
-                    "type": "string",
-                    "example": "usd"
-                },
-                "data": {
-                    "description": "Data maps canonical identities to prices; unsupported or unavailable values are null.",
-                    "type": "object",
-                    "additionalProperties": {
-                        "allOf": [
-                            { "$ref": "#/definitions/github_com_latch_backend_internal_service.StellarPriceData" }
-                        ],
-                        "x-nullable": true
-                    }
-                }
-            }
-        },
-        "internal_handler.stellarPricesLookupRequest": {
-            "type": "object",
-            "required": [
-                "assets"
-            ],
-            "properties": {
-                "assets": {
-                    "type": "array",
-                    "maxItems": 25,
-                    "minItems": 1,
-                    "items": {
-                        "$ref": "#/definitions/github_com_latch_backend_internal_service.AssetIdentity"
-                    }
-                }
-            }
-        },
-        "internal_handler.pricesDataResponse": {
+        "handler.pricesDataResponse": {
             "type": "object",
             "properties": {
                 "currency": {
@@ -5546,20 +7642,20 @@ const docTemplate = `{
                 "data": {
                     "type": "object",
                     "additionalProperties": {
-                        "$ref": "#/definitions/github_com_latch_backend_internal_service.PriceData"
+                        "$ref": "#/definitions/service.PriceData"
                     }
                 }
             }
         },
-        "internal_handler.recoveryTokenDataResponse": {
+        "handler.recoveryTokenDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.recoveryTokenResponse"
+                    "$ref": "#/definitions/handler.recoveryTokenResponse"
                 }
             }
         },
-        "internal_handler.recoveryTokenResponse": {
+        "handler.recoveryTokenResponse": {
             "type": "object",
             "properties": {
                 "expires_in": {
@@ -5571,7 +7667,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.refreshRequest": {
+        "handler.refreshRequest": {
             "type": "object",
             "required": [
                 "refresh_token"
@@ -5582,7 +7678,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.registerAccountRequest": {
+        "handler.registerAccountRequest": {
             "type": "object",
             "required": [
                 "smart_account_address"
@@ -5593,7 +7689,21 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.registerPushTokenRequest": {
+        "handler.registerPushDeviceRequest": {
+            "type": "object",
+            "required": [
+                "push_token"
+            ],
+            "properties": {
+                "platform": {
+                    "type": "string"
+                },
+                "push_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.registerPushTokenRequest": {
             "type": "object",
             "required": [
                 "push_token",
@@ -5606,12 +7716,12 @@ const docTemplate = `{
                 "registrations": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_latch_backend_internal_service.PushRegistration"
+                        "$ref": "#/definitions/service.PushRegistration"
                     }
                 }
             }
         },
-        "internal_handler.registerRequest": {
+        "handler.registerRequest": {
             "type": "object",
             "required": [
                 "email"
@@ -5623,7 +7733,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.relayRequest": {
+        "handler.relayRequest": {
             "type": "object",
             "required": [
                 "xdr"
@@ -5637,7 +7747,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.relayResponse": {
+        "handler.relayResponse": {
             "type": "object",
             "properties": {
                 "error": {
@@ -5651,15 +7761,42 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.simulateDataResponse": {
+        "handler.revokeRuleV1Request": {
             "type": "object",
+            "required": [
+                "signer_type",
+                "smart_account_address"
+            ],
             "properties": {
-                "data": {
-                    "$ref": "#/definitions/internal_handler.simulateResponse"
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
                 }
             }
         },
-        "internal_handler.simulateRequest": {
+        "handler.simulateDataResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/handler.simulateResponse"
+                }
+            }
+        },
+        "handler.simulateRequest": {
             "type": "object",
             "required": [
                 "xdr"
@@ -5669,14 +7806,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "resourceConfig": {
-                    "$ref": "#/definitions/github_com_latch_backend_internal_service.RPCResourceConfig"
+                    "$ref": "#/definitions/service.RPCResourceConfig"
                 },
                 "xdr": {
                     "type": "string"
                 }
             }
         },
-        "internal_handler.simulateResponse": {
+        "handler.simulateResponse": {
             "type": "object",
             "properties": {
                 "error": {
@@ -5695,12 +7832,12 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "restore_preamble": {
-                    "$ref": "#/definitions/github_com_latch_backend_internal_service.RestorePreamble"
+                    "$ref": "#/definitions/service.RestorePreamble"
                 },
                 "results": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_latch_backend_internal_service.SimResultEntry"
+                        "$ref": "#/definitions/service.SimResultEntry"
                     }
                 },
                 "transaction_data": {
@@ -5708,7 +7845,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.smartAccountResponse": {
+        "handler.smartAccountResponse": {
             "type": "object",
             "properties": {
                 "smart_account_address": {
@@ -5717,21 +7854,53 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.storeBackupRequest": {
+        "handler.stellarPricesLookupDataResponse": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string",
+                    "example": "usd"
+                },
+                "data": {
+                    "description": "Data maps canonical identities to prices; unsupported or unavailable values are null.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/service.StellarPriceData"
+                    }
+                }
+            }
+        },
+        "handler.stellarPricesLookupRequest": {
+            "type": "object",
+            "required": [
+                "assets"
+            ],
+            "properties": {
+                "assets": {
+                    "type": "array",
+                    "maxItems": 25,
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/service.AssetIdentity"
+                    }
+                }
+            }
+        },
+        "handler.storeBackupRequest": {
             "type": "object",
             "required": [
                 "smart_account_address"
             ],
             "properties": {
                 "encrypted_blob": {
-                    "$ref": "#/definitions/internal_handler.clientEncryptedBlob"
+                    "$ref": "#/definitions/handler.clientEncryptedBlob"
                 },
                 "smart_account_address": {
                     "type": "string"
                 }
             }
         },
-        "internal_handler.storeWCKBundleRequest": {
+        "handler.storeWCKBundleRequest": {
             "type": "object",
             "required": [
                 "bundle"
@@ -5742,7 +7911,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.submitTransactionRequest": {
+        "handler.submitTransactionRequest": {
             "type": "object",
             "required": [
                 "auth_entries",
@@ -5765,15 +7934,15 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.tokenDataResponse": {
+        "handler.tokenDataResponse": {
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.tokenResponse"
+                    "$ref": "#/definitions/handler.tokenResponse"
                 }
             }
         },
-        "internal_handler.tokenResponse": {
+        "handler.tokenResponse": {
             "type": "object",
             "properties": {
                 "access_token": {
@@ -5788,7 +7957,38 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.verifyRecoveryRequest": {
+        "handler.updateAllowanceV1Request": {
+            "type": "object",
+            "required": [
+                "limit",
+                "signer_type",
+                "smart_account_address"
+            ],
+            "properties": {
+                "key_data_hex": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "public_key_hex": {
+                    "type": "string"
+                },
+                "signer_g": {
+                    "type": "string"
+                },
+                "signer_type": {
+                    "type": "string"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.verifyRecoveryRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -5805,7 +8005,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.verifyRequest": {
+        "handler.verifyRequest": {
             "type": "object",
             "required": [
                 "email",
@@ -5822,7 +8022,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.walletChallengeRequest": {
+        "handler.walletChallengeRequest": {
             "type": "object",
             "required": [
                 "key_type",
@@ -5841,7 +8041,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler.walletSignInRequest": {
+        "handler.walletSignInRequest": {
             "type": "object",
             "required": [
                 "key_type",
@@ -5879,7 +8079,187 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.approveDelegatedBeginRequest": {
+        "internal_handler.depositStatusResponse": {
+            "type": "object",
+            "properties": {
+                "c_address": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "forwards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.depositForwardResponse"
+                    }
+                },
+                "intent_id": {
+                    "type": "string"
+                },
+                "memo_id": {
+                    "type": "string"
+                },
+                "pool_address": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.AssetIdentity": {
+            "type": "object",
+            "required": [
+                "type"
+            ],
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/service.AssetKind"
+                }
+            }
+        },
+        "service.AssetKind": {
+            "type": "string",
+            "enum": [
+                "native",
+                "classic",
+                "contract"
+            ],
+            "x-enum-varnames": [
+                "AssetKindNative",
+                "AssetKindClassic",
+                "AssetKindContract"
+            ]
+        },
+        "service.PriceData": {
+            "type": "object",
+            "properties": {
+                "change_24h": {
+                    "description": "percentage, e.g. -1.23",
+                    "type": "number"
+                },
+                "price": {
+                    "description": "price in the requested currency as string, e.g. \"0.1423\"",
+                    "type": "string"
+                }
+            }
+        },
+        "service.PushRegistration": {
+            "type": "object",
+            "properties": {
+                "blind_signer_id": {
+                    "type": "string"
+                },
+                "queue_index": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.RPCResourceConfig": {
+            "type": "object",
+            "properties": {
+                "instructionLeeway": {
+                    "type": "integer"
+                }
+            }
+        },
+        "service.RestorePreamble": {
+            "type": "object",
+            "properties": {
+                "minResourceFee": {
+                    "type": "string"
+                },
+                "transactionData": {
+                    "description": "base64 XDR SorobanTransactionData for the restore tx",
+                    "type": "string"
+                }
+            }
+        },
+        "service.SimResultEntry": {
+            "type": "object",
+            "properties": {
+                "auth": {
+                    "description": "base64 XDR SorobanAuthorizationEntry values",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "xdr": {
+                    "description": "base64 XDR return value (ScVal)",
+                    "type": "string"
+                }
+            }
+        },
+        "service.StellarPriceData": {
+            "type": "object",
+            "properties": {
+                "change_24h": {
+                    "type": "number",
+                    "x-nullable": true
+                },
+                "price": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.NewMultisigMember": {
+            "type": "object",
+            "properties": {
+                "credentialId": {
+                    "type": "string"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "memberType": {
+                    "description": "\"webauthn\" | \"delegated\"",
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.addSignerRequest": {
+            "type": "object",
+            "required": [
+                "keyDataHex",
+                "smartAccountAddress"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "description": "CallerCredentialID is the passkey active in the extension right now —\nmust have been proved by this session's own WebAuthn ceremony and be\nan authorized signer of SmartAccountAddress\n(LATCH_BACKEND_SIGNER_IDENTITY.md §3). Deliberately not\nbinding:\"required\" — a missing value must produce requireProvedSigner's\n401 signer_not_proved, not ShouldBindJSON's generic 400.",
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.approveDelegatedBeginRequest": {
             "type": "object",
             "required": [
                 "memberId"
@@ -5890,7 +8270,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.approveDelegatedFinishRequest": {
+        "webapp.approveDelegatedFinishRequest": {
             "type": "object",
             "required": [
                 "memberId",
@@ -5909,7 +8289,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.approveWebauthnRequest": {
+        "webapp.approveWebauthnRequest": {
             "type": "object",
             "required": [
                 "memberId",
@@ -5924,7 +8304,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.backupPasskeyRequest": {
+        "webapp.backupPasskeyRequest": {
             "type": "object",
             "required": [
                 "smartAccountAddress"
@@ -5940,7 +8320,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.backupPasskeyResponse": {
+        "webapp.backupPasskeyResponse": {
             "type": "object",
             "properties": {
                 "next": {
@@ -5953,7 +8333,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.beginCeremonyRequest": {
+        "webapp.beginCeremonyRequest": {
             "type": "object",
             "properties": {
                 "chromeExtensionId": {
@@ -5964,7 +8344,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.buildCounterRequest": {
+        "webapp.buildCounterRequest": {
             "type": "object",
             "required": [
                 "smartAccountAddress"
@@ -5978,7 +8358,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.buildDelegatedCounterRequest": {
+        "webapp.buildDelegatedCounterRequest": {
             "type": "object",
             "required": [
                 "gAddress",
@@ -5993,7 +8373,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.buildSendRequest": {
+        "webapp.buildSendRequest": {
             "type": "object",
             "required": [
                 "amount",
@@ -6011,7 +8391,15 @@ const docTemplate = `{
                 "contractId": {
                     "type": "string"
                 },
+                "keyDataHex": {
+                    "description": "KeyDataHex identifies which passkey will sign — required to pick the\nright context rule once the account has a backup signer (each gets\nits own dedicated rule; see webapp.TransactionService.AddSigner).\nOptional and ignored for accounts with no backup signer.",
+                    "type": "string"
+                },
                 "network": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "description": "PublicKeyHex is an ed25519 signer's public key, so the send signs under\nthat exact key's rule. Optional.",
                     "type": "string"
                 },
                 "recipient": {
@@ -6028,7 +8416,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.buildSwapRequest": {
+        "webapp.buildSwapRequest": {
             "type": "object",
             "required": [
                 "amountInRaw",
@@ -6043,6 +8431,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "amountOutMinRaw": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "description": "KeyDataHex identifies which passkey will sign — see\nbuildSendRequest.KeyDataHex's doc comment.",
                     "type": "string"
                 },
                 "network": {
@@ -6071,7 +8463,90 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.counterResponse": {
+        "webapp.confirmAddSignerRequest": {
+            "type": "object",
+            "required": [
+                "credentialId",
+                "keyDataHex",
+                "smartAccountAddress",
+                "txHash"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "description": "CallerCredentialID — see addSignerRequest.CallerCredentialID. Checked\nagainst the account's *existing* signers, since CredentialID (the new\nbackup being confirmed) isn't one yet\n(LATCH_BACKEND_SIGNER_IDENTITY.md §3: a valid chain result is not\nauthorization to index an account the caller hasn't proved).",
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "seq": {
+                    "type": "integer"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                },
+                "txHash": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.confirmRemoveSignerRequest": {
+            "type": "object",
+            "required": [
+                "credentialId",
+                "smartAccountAddress",
+                "txHash"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "description": "CallerCredentialID — see confirmAddSignerRequest.CallerCredentialID.",
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                },
+                "txHash": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.confirmRuleRequest": {
+            "type": "object",
+            "required": [
+                "smartAccountAddress",
+                "txHash"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                },
+                "txHash": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.counterResponse": {
             "type": "object",
             "properties": {
                 "value": {
@@ -6080,7 +8555,57 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.createOnRampSessionRequest": {
+        "webapp.createAllowanceRequest": {
+            "type": "object",
+            "required": [
+                "assetId",
+                "durationSeconds",
+                "limit",
+                "period",
+                "signerType",
+                "smartAccountAddress",
+                "spenderPublicKeyHex"
+            ],
+            "properties": {
+                "assetId": {
+                    "type": "string"
+                },
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "period": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "type": "string"
+                },
+                "signerType": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                },
+                "spenderPublicKeyHex": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.createOnRampSessionRequest": {
             "type": "object",
             "required": [
                 "destinationCAddress"
@@ -6116,7 +8641,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.createProposalRequest": {
+        "webapp.createProposalRequest": {
             "type": "object",
             "required": [
                 "operationKind",
@@ -6129,8 +8654,20 @@ const docTemplate = `{
                 "assetId": {
                     "type": "string"
                 },
+                "memberId": {
+                    "description": "MemberID is the member whose signer \"remove_signer\" removes.",
+                    "type": "string"
+                },
+                "newMember": {
+                    "description": "NewMember is the signer \"add_signer\" adds.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/webapp.NewMultisigMember"
+                        }
+                    ]
+                },
                 "operationKind": {
-                    "description": "\"counter_increment\" | \"sac_transfer\"",
+                    "description": "\"counter_increment\" | \"sac_transfer\" | \"set_threshold\" | \"add_signer\" | \"remove_signer\"",
                     "type": "string"
                 },
                 "recipient": {
@@ -6145,12 +8682,65 @@ const docTemplate = `{
                 "targetContractId": {
                     "type": "string"
                 },
+                "threshold": {
+                    "description": "Threshold is the new threshold for \"set_threshold\".",
+                    "type": "integer"
+                },
                 "tokenContractId": {
                     "type": "string"
                 }
             }
         },
-        "internal_handler_webapp.createSignPayloadRequest": {
+        "webapp.createSessionRequest": {
+            "type": "object",
+            "required": [
+                "allowedFns",
+                "durationSeconds",
+                "sessionPublicKeyHex",
+                "signerType",
+                "smartAccountAddress",
+                "targetContract"
+            ],
+            "properties": {
+                "allowedFns": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "type": "string"
+                },
+                "sessionPublicKeyHex": {
+                    "type": "string"
+                },
+                "signerType": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                },
+                "targetContract": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.createSignPayloadRequest": {
             "type": "object",
             "required": [
                 "callback",
@@ -6193,7 +8783,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.createSignPayloadResponse": {
+        "webapp.createSignPayloadResponse": {
             "type": "object",
             "properties": {
                 "expiresAt": {
@@ -6206,7 +8796,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.deployAccountRequest": {
+        "webapp.deployAccountRequest": {
             "type": "object",
             "required": [
                 "accountSaltHex",
@@ -6220,7 +8810,7 @@ const docTemplate = `{
                 "signers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler_webapp.multisigSignerInitRequest"
+                        "$ref": "#/definitions/webapp.multisigSignerInitRequest"
                     }
                 },
                 "threshold": {
@@ -6228,7 +8818,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.deployDelegatedSmartAccountRequest": {
+        "webapp.deployDelegatedSmartAccountRequest": {
             "type": "object",
             "required": [
                 "gAddress"
@@ -6242,7 +8832,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.deploySmartAccountRequest": {
+        "webapp.deploySmartAccountRequest": {
             "type": "object",
             "required": [
                 "credentialId",
@@ -6260,7 +8850,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.draftAccountRequest": {
+        "webapp.draftAccountRequest": {
             "type": "object",
             "required": [
                 "signers",
@@ -6273,7 +8863,7 @@ const docTemplate = `{
                 "signers": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler_webapp.multisigSignerInitRequest"
+                        "$ref": "#/definitions/webapp.multisigSignerInitRequest"
                     }
                 },
                 "threshold": {
@@ -6281,7 +8871,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.draftMemberRequest": {
+        "webapp.draftMemberRequest": {
             "type": "object",
             "required": [
                 "label",
@@ -6308,7 +8898,41 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.finishAuthenticationRequest": {
+        "webapp.extendRuleRequest": {
+            "type": "object",
+            "required": [
+                "durationSeconds",
+                "signerType",
+                "smartAccountAddress"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "durationSeconds": {
+                    "type": "integer"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "type": "string"
+                },
+                "signerType": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.finishAuthenticationRequest": {
             "type": "object",
             "required": [
                 "response"
@@ -6318,25 +8942,36 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "response": {
-                    "$ref": "#/definitions/internal_handler_webapp.publicKeyCredentialJSON"
+                    "$ref": "#/definitions/webapp.publicKeyCredentialJSON"
                 }
             }
         },
-        "internal_handler_webapp.finishRegistrationRequest": {
+        "webapp.finishRegistrationRequest": {
             "type": "object",
             "required": [
                 "response"
             ],
             "properties": {
+                "callerCredentialId": {
+                    "description": "CallerCredentialID — see addSignerRequest.CallerCredentialID\n(account_signer.go). Only read by AttachSignerFinish; RegistrationFinish\nignores it (a brand-new registration has no existing signer to prove).",
+                    "type": "string"
+                },
                 "chromeExtensionId": {
                     "type": "string"
                 },
+                "displayName": {
+                    "description": "DisplayName and Seq feed the passkey-credential recovery index (see\ncredentialSvc.Register below) so a fresh device restoring this passkey\ngets its label back. Both optional: an older client that sends neither\ngets today's behavior (label \"\", seq 0) rather than a hard error.",
+                    "type": "string"
+                },
                 "response": {
-                    "$ref": "#/definitions/internal_handler_webapp.publicKeyCredentialJSON"
+                    "$ref": "#/definitions/webapp.publicKeyCredentialJSON"
+                },
+                "seq": {
+                    "type": "integer"
                 }
             }
         },
-        "internal_handler_webapp.multisigSignerInitRequest": {
+        "webapp.multisigSignerInitRequest": {
             "type": "object",
             "required": [
                 "type"
@@ -6356,7 +8991,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.onRampIntentResponse": {
+        "webapp.onRampIntentResponse": {
             "type": "object",
             "properties": {
                 "createdAt": {
@@ -6407,7 +9042,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.onRampPoolResponse": {
+        "webapp.onRampPoolResponse": {
             "type": "object",
             "properties": {
                 "network": {
@@ -6421,7 +9056,7 @@ const docTemplate = `{
                 "recentTransactions": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler_webapp.onRampPoolTransactionResponse"
+                        "$ref": "#/definitions/webapp.onRampPoolTransactionResponse"
                     }
                 },
                 "xlmBalance": {
@@ -6430,7 +9065,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.onRampPoolTransactionResponse": {
+        "webapp.onRampPoolTransactionResponse": {
             "type": "object",
             "properties": {
                 "createdAt": {
@@ -6455,7 +9090,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.onRampSessionResponse": {
+        "webapp.onRampSessionResponse": {
             "type": "object",
             "properties": {
                 "destinationCAddress": {
@@ -6504,7 +9139,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.prepareSignRequest": {
+        "webapp.prepareSignRequest": {
             "type": "object",
             "required": [
                 "smartAccountAddress",
@@ -6512,6 +9147,10 @@ const docTemplate = `{
             ],
             "properties": {
                 "feePayerG": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "description": "KeyDataHex identifies which passkey will sign — see\nbuildSendRequest.KeyDataHex's doc comment.",
                     "type": "string"
                 },
                 "network": {
@@ -6531,7 +9170,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.publicKeyCredentialJSON": {
+        "webapp.publicKeyCredentialJSON": {
             "type": "object",
             "required": [
                 "id",
@@ -6546,7 +9185,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "response": {
-                    "$ref": "#/definitions/internal_handler_webapp.publicKeyCredentialResponseJSON"
+                    "$ref": "#/definitions/webapp.publicKeyCredentialResponseJSON"
                 },
                 "transports": {
                     "type": "array",
@@ -6559,7 +9198,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.publicKeyCredentialResponseJSON": {
+        "webapp.publicKeyCredentialResponseJSON": {
             "type": "object",
             "required": [
                 "clientDataJSON"
@@ -6579,7 +9218,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.registerAccountRequest": {
+        "webapp.registerAccountRequest": {
             "type": "object",
             "required": [
                 "accountSaltHex",
@@ -6594,7 +9233,7 @@ const docTemplate = `{
                 "members": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/internal_handler_webapp.registerMemberRequest"
+                        "$ref": "#/definitions/webapp.registerMemberRequest"
                     }
                 },
                 "smartAccountAddress": {
@@ -6605,7 +9244,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.registerMemberRequest": {
+        "webapp.registerMemberRequest": {
             "type": "object",
             "required": [
                 "type"
@@ -6628,7 +9267,59 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.setActiveAccountRequest": {
+        "webapp.removeSignerRequest": {
+            "type": "object",
+            "required": [
+                "credentialId",
+                "smartAccountAddress"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "description": "CallerCredentialID — see addSignerRequest.CallerCredentialID.",
+                    "type": "string"
+                },
+                "credentialId": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.revokeRuleRequest": {
+            "type": "object",
+            "required": [
+                "signerType",
+                "smartAccountAddress"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "type": "string"
+                },
+                "signerType": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.setActiveAccountRequest": {
             "type": "object",
             "required": [
                 "smartAccountAddress"
@@ -6639,7 +9330,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.setupSendRulesRequest": {
+        "webapp.setupSendRulesRequest": {
             "type": "object",
             "required": [
                 "signerType",
@@ -6675,7 +9366,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.setupSwapRulesRequest": {
+        "webapp.setupSwapRulesRequest": {
             "type": "object",
             "required": [
                 "smartAccountAddress"
@@ -6707,7 +9398,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.submitDelegatedRequest": {
+        "webapp.submitDelegatedRequest": {
             "type": "object",
             "required": [
                 "gAddressEntryTemplateXdr",
@@ -6751,7 +9442,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.submitWebAuthnRequest": {
+        "webapp.submitWebAuthnRequest": {
             "type": "object",
             "required": [
                 "keyDataHex",
@@ -6791,7 +9482,41 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.updateDraftThresholdRequest": {
+        "webapp.updateAllowanceRequest": {
+            "type": "object",
+            "required": [
+                "limit",
+                "signerType",
+                "smartAccountAddress"
+            ],
+            "properties": {
+                "callerCredentialId": {
+                    "type": "string"
+                },
+                "gAddress": {
+                    "type": "string"
+                },
+                "keyDataHex": {
+                    "type": "string"
+                },
+                "limit": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "publicKeyHex": {
+                    "type": "string"
+                },
+                "signerType": {
+                    "type": "string"
+                },
+                "smartAccountAddress": {
+                    "type": "string"
+                }
+            }
+        },
+        "webapp.updateDraftThresholdRequest": {
             "type": "object",
             "required": [
                 "threshold"
@@ -6802,7 +9527,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.updateOnRampIntentRequest": {
+        "webapp.updateOnRampIntentRequest": {
             "type": "object",
             "properties": {
                 "moonpayTransactionId": {
@@ -6821,7 +9546,7 @@ const docTemplate = `{
                 }
             }
         },
-        "internal_handler_webapp.webappErrorResponse": {
+        "webapp.webappErrorResponse": {
             "type": "object",
             "properties": {
                 "code": {

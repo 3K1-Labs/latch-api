@@ -22,7 +22,7 @@ func newTestTransactionService(t *testing.T, rpc sorobanRPC, contextRules *Conte
 
 	verifierAddr := testContractAddress(t)
 	ed25519VerifierAddr := testContractAddress(t)
-	svc := NewTransactionService(withForwardRPC(t, rpc), bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, testContractAddress(t), &fakeGasless{}, nil)
+	svc := NewTransactionService(withForwardRPC(t, rpc), bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, testContractAddress(t), &fakeGasless{}, nil, nil)
 	return svc, bundlerKp
 }
 
@@ -72,7 +72,9 @@ func TestBuildSend_PasskeySuccess(t *testing.T) {
 		},
 	}
 
-	svc, _ := newTestTransactionService(t, rpc, defaultContextRulesService(t))
+	svc, _ := newTestTransactionService(t, rpc, nil)
+	svc.contextRules = newContextRulesService(t, scU32(1),
+		buildTestRuleScVal("default", true, "", externalSignerScVal(t, svc.webauthnVerifierAddress, []byte{0xaa})))
 	catalog := []CatalogAsset{{AssetID: "USDC", ContractID: assetContractAddr, Decimals: 7}}
 
 	result, err := svc.BuildSend(context.Background(), BuildSendInput{
@@ -197,7 +199,8 @@ func TestBuildSend_DelegatedSynthesizesDelegatedEntry(t *testing.T) {
 		},
 	}
 
-	svc, _ := newTestTransactionService(t, rpc, defaultContextRulesService(t))
+	svc, _ := newTestTransactionService(t, rpc, newContextRulesService(t, scU32(1),
+		buildTestRuleScVal("default", true, "", delegatedSignerScVal(t, signerKp.Address()))))
 	catalog := []CatalogAsset{{AssetID: "USDC", ContractID: assetContractAddr, Decimals: 7}}
 
 	result, err := svc.BuildSend(context.Background(), BuildSendInput{
@@ -383,7 +386,7 @@ func TestSubmitWebAuthn_SignsSynthesizedDelegatedEntry(t *testing.T) {
 	}
 	bundlerSvc, err := NewBundlerService(bundlerKp.Seed(), "")
 	require.NoError(t, err)
-	svc := NewTransactionService(rpc, bundlerSvc, defaultContextRulesService(t), "https://rpc.example.com", testPassphrase, testContractAddress(t), testContractAddress(t), testContractAddress(t), nil, nil)
+	svc := NewTransactionService(rpc, bundlerSvc, defaultContextRulesService(t), "https://rpc.example.com", testPassphrase, testContractAddress(t), testContractAddress(t), testContractAddress(t), nil, nil, nil)
 	txXdr := buildSubmitTestEnvelope(t, bundlerKp.Address())
 
 	result, err := svc.SubmitWebAuthn(context.Background(), SubmitWebAuthnInput{

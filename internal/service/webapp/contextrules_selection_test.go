@@ -24,7 +24,7 @@ func gapRulesService(t *testing.T, latestLedger func() (int64, error), responses
 		require.NotNil(t, latestLedger, "unexpected GetLatestLedger call")
 		return latestLedger()
 	}
-	return NewContextRulesService(rpc, "https://rpc.example.com"), &ledgerCalls
+	return NewContextRulesService(rpc, "https://rpc.example.com", nil), &ledgerCalls
 }
 
 func ledgerAt(seq int64) func() (int64, error) {
@@ -357,7 +357,7 @@ func TestResolveSignerRule_DelegatedPicksRuleListingSigner(t *testing.T) {
 	contextRules, _ := gapRulesService(t, nil, scValPtr(scU32(2)), &otherRule, &defaultRule)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
-	id, ok, err := svc.resolveSignerRule(context.Background(), testContractAddress(t), "delegated", testGAddress, "", feeForwarder)
+	id, ok, err := svc.resolveSignerRule(context.Background(), testContractAddress(t), delegatedSignerRef(testGAddress), feeForwarder, "forward")
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, uint32(1), id)
@@ -365,7 +365,7 @@ func TestResolveSignerRule_DelegatedPicksRuleListingSigner(t *testing.T) {
 
 func TestResolveSignerRule_DelegatedWithoutGAddress(t *testing.T) {
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, newContextRulesService(t), nil)
-	_, ok, err := svc.resolveSignerRule(context.Background(), testContractAddress(t), "delegated", "", "", testContractAddress(t))
+	_, ok, err := svc.resolveSignerRule(context.Background(), testContractAddress(t), svc.ownerSignerRef("delegated", "", "", ""), testContractAddress(t), "forward")
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -433,11 +433,11 @@ func TestContextRules_RPCErrorsPropagate(t *testing.T) {
 	for name, call := range calls {
 		t.Run(name+": count read fails", func(t *testing.T) {
 			rpc := &errAfterNFakeRPC{t: t, errAfter: 1}
-			require.Error(t, call(NewContextRulesService(rpc, "https://rpc.example.com")))
+			require.Error(t, call(NewContextRulesService(rpc, "https://rpc.example.com", nil)))
 		})
 		t.Run(name+": rule read fails", func(t *testing.T) {
 			rpc := &errAfterNFakeRPC{t: t, responses: []*xdr.ScVal{scValPtr(scU32(1))}, errAfter: 2}
-			require.Error(t, call(NewContextRulesService(rpc, "https://rpc.example.com")))
+			require.Error(t, call(NewContextRulesService(rpc, "https://rpc.example.com", nil)))
 		})
 		if name == "ListContextRules" {
 			continue // lists without a ledger check
@@ -445,7 +445,7 @@ func TestContextRules_RPCErrorsPropagate(t *testing.T) {
 		t.Run(name+": ledger read fails", func(t *testing.T) {
 			rpc := &errAfterNFakeRPC{t: t, responses: []*xdr.ScVal{scValPtr(scU32(1)), &expiring}, errAfter: 3}
 			rpc.latestLedgerFn = func(context.Context, string) (int64, error) { return 0, errors.New("rpc down") }
-			require.ErrorContains(t, call(NewContextRulesService(rpc, "https://rpc.example.com")), "get latest ledger")
+			require.ErrorContains(t, call(NewContextRulesService(rpc, "https://rpc.example.com", nil)), "get latest ledger")
 		})
 	}
 }
