@@ -66,9 +66,17 @@ func (s *MultisigProposalService) multisigRule(ctx context.Context, account stri
 	if err != nil {
 		return ContextRuleSummary{}, "", fmt.Errorf("list context rules: %w", err)
 	}
+	live := s.contextRules.selectable(ctx)
 	for _, r := range rules {
 		if !r.IsDefault {
 			continue
+		}
+		ok, err := live(r)
+		if err != nil {
+			return ContextRuleSummary{}, "", err
+		}
+		if !ok {
+			continue // expired, or expiring before a change could land
 		}
 		for _, p := range r.Policies {
 			if p == policy {
@@ -312,19 +320,118 @@ func multisigMemberRow(accountID uuid.UUID, m NewMultisigMember) db.InsertMultis
 	}
 }
 
-// settleRuleChange applies an executed signer or threshold change once it
-// has landed. If the submission is still pending when execute returns, the
-// rows are left as they were and the gap is logged at Error: an operator
-// must apply the change by hand once the transaction lands (the chain holds
-// the truth).
-func (s *MultisigProposalService) settleRuleChange(ctx context.Context, account db.WebappMultisigAccount, proposal db.WebappMultisigProposal, result SubmitResult) error {
+// settleRuleChange mirrors an executed signer or threshold change into the
+// member and threshold rows and re-indexes the account's rules. It reports
+// whether that is done. When the transaction is still pending, or the row
+// update fails, the proposal is flagged members_pending and
+// ReconcilePendingRuleChanges applies it once the transaction has landed:
+// the change itself is on chain either way, so this never fails execute.
+func (s *MultisigProposalService) settleRuleChange(ctx context.Context, account db.WebappMultisigAccount, proposal db.WebappMultisigProposal, result SubmitResult) bool {
 	if !isMultisigRuleChange(proposal.OperationKind) {
-		return nil
+		return true
 	}
 	if result.Status != service.RPCStatusSuccess {
-		slog.Error("multisig signer/threshold change submitted but not yet confirmed; member rows not updated",
+		slog.Warn("multisig signer/threshold change not yet confirmed; members will be reconciled once it lands",
 			"smartAccountAddress", account.SmartAccountAddress, "proposalId", proposal.ID, "kind", proposal.OperationKind, "txHash", result.Hash)
-		return nil
+		s.markMembersPending(ctx, proposal.ID, true)
+		return false
 	}
-	return s.applyRuleChange(ctx, account, proposal.OperationKind, proposal.OperationParamsJson)
+	if err := s.applyRuleChange(ctx, account, proposal.OperationKind, proposal.OperationParamsJson); err != nil {
+		slog.Error("multisig signer/threshold change landed but updating its rows failed; will reconcile",
+			"smartAccountAddress", account.SmartAccountAddress, "proposalId", proposal.ID, "kind", proposal.OperationKind, "err", err)
+		s.markMembersPending(ctx, proposal.ID, true)
+		return false
+	}
+	s.reindex(ctx, account.SmartAccountAddress)
+	return true
+}
+
+func (s *MultisigProposalService) markMembersPending(ctx context.Context, proposalID uuid.UUID, pending bool) {
+	if err := s.q.SetMultisigProposalMembersPending(ctx, db.SetMultisigProposalMembersPendingParams{ID: proposalID, MembersPending: pending}); err != nil {
+		slog.Error("record multisig members_pending; fix the member rows by hand", "proposalId", proposalID, "pending", pending, "err", err)
+	}
+}
+
+func (s *MultisigProposalService) reindex(ctx context.Context, account string) {
+	if s.indexer == nil {
+		return
+	}
+	if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
+		slog.Error("re-index after multisig rule change", "smartAccountAddress", account, "err", err)
+	}
+}
+
+// multisigReconcileBatch bounds one reconcile pass; multisigReconcileGiveUp
+// is how long after it was flagged a transaction the RPC can't find is
+// waited for before the proposal is left to an operator.
+const (
+	multisigReconcileBatch  = 50
+	multisigReconcileGiveUp = 24 * time.Hour
+)
+
+// ReconcilePendingRuleChanges applies executed signer/threshold changes
+// whose rows weren't updated at execute: once a transaction has landed its
+// change is applied and the account re-indexed; a failed transaction
+// changed nothing and is cleared. It returns how many were applied.
+func (s *MultisigProposalService) ReconcilePendingRuleChanges(ctx context.Context) (int, error) {
+	pending, err := s.q.ListMultisigProposalsMembersPending(ctx, multisigReconcileBatch)
+	if err != nil {
+		return 0, fmt.Errorf("list pending multisig rule changes: %w", err)
+	}
+	applied := 0
+	var errs []error
+	for _, p := range pending {
+		done, err := s.reconcileOne(ctx, p)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("proposal %s: %w", p.ID, err))
+			continue
+		}
+		if done {
+			applied++
+		}
+	}
+	return applied, errors.Join(errs...)
+}
+
+func (s *MultisigProposalService) reconcileOne(ctx context.Context, p db.ListMultisigProposalsMembersPendingRow) (bool, error) {
+	if !p.ExecutedTxHash.Valid || p.ExecutedTxHash.String == "" {
+		slog.Error("multisig proposal flagged members_pending without a transaction; fix by hand", "proposalId", p.ID)
+		s.markMembersPending(ctx, p.ID, false)
+		return false, nil
+	}
+	tx, err := s.soroban.GetTransaction(ctx, s.rpcURL, p.ExecutedTxHash.String)
+	if err != nil {
+		return false, fmt.Errorf("get transaction %s: %w", p.ExecutedTxHash.String, err)
+	}
+	switch tx.Status {
+	case service.RPCStatusSuccess:
+	case service.RPCStatusFailed:
+		slog.Warn("multisig signer/threshold change failed on chain; nothing to apply", "proposalId", p.ID, "txHash", p.ExecutedTxHash.String)
+		s.markMembersPending(ctx, p.ID, false)
+		return false, nil
+	default:
+		// Measured from when execute flagged it: approvals can take days, so
+		// the proposal's own age says nothing about the transaction's.
+		flaggedAt := p.CreatedAt
+		if p.MembersPendingAt.Valid {
+			flaggedAt = p.MembersPendingAt.Int64
+		}
+		if time.Since(time.UnixMilli(flaggedAt)) > multisigReconcileGiveUp {
+			slog.Error("multisig signer/threshold change never confirmed; fix the member rows by hand",
+				"proposalId", p.ID, "txHash", p.ExecutedTxHash.String, "status", tx.Status)
+			s.markMembersPending(ctx, p.ID, false)
+		}
+		return false, nil
+	}
+	account, err := s.q.GetMultisigAccountByID(ctx, p.MultisigAccountID)
+	if err != nil {
+		return false, fmt.Errorf("load multisig account: %w", err)
+	}
+	if err := s.applyRuleChange(ctx, account, p.OperationKind, p.OperationParamsJson); err != nil {
+		return false, err
+	}
+	s.reindex(ctx, account.SmartAccountAddress)
+	s.markMembersPending(ctx, p.ID, false)
+	slog.Info("multisig signer/threshold change reconciled", "proposalId", p.ID, "kind", p.OperationKind)
+	return true, nil
 }

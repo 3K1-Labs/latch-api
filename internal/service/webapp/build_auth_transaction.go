@@ -65,7 +65,7 @@ func (s *TransactionService) buildAuthTransactionCore(
 		return BuildAuthTransactionResult{}, fmt.Errorf("simulate transaction: %w", err)
 	}
 	if sim.Error != "" {
-		return BuildAuthTransactionResult{}, fmt.Errorf("simulation failed: %s", sim.Error)
+		return BuildAuthTransactionResult{}, s.simulationError(ctx, in.smartAccountAddress, "simulation failed", sim.Error)
 	}
 	if len(sim.Results) == 0 {
 		return BuildAuthTransactionResult{}, fmt.Errorf("simulation returned no results")

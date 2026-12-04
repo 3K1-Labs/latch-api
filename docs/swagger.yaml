@@ -1,89 +1,18 @@
 basePath: /
 definitions:
-  github_com_latch_backend_internal_service.AssetIdentity:
-    properties:
-      code:
-        type: string
-      contract_id:
-        type: string
-      issuer:
-        type: string
-      type:
-        $ref: '#/definitions/github_com_latch_backend_internal_service.AssetKind'
-    required:
-    - type
-    type: object
-  github_com_latch_backend_internal_service.AssetKind:
-    enum:
-    - native
-    - classic
-    - contract
-    type: string
-    x-enum-varnames:
-    - AssetKindNative
-    - AssetKindClassic
-    - AssetKindContract
-  github_com_latch_backend_internal_service.PriceData:
-    properties:
-      change_24h:
-        description: percentage, e.g. -1.23
-        type: number
-      price:
-        description: price in the requested currency as string, e.g. "0.1423"
-        type: string
-    type: object
-  github_com_latch_backend_internal_service.StellarPriceData:
-    properties:
-      change_24h:
-        type: number
-        x-nullable: true
-      price:
-        type: string
-    type: object
-  github_com_latch_backend_internal_service.PushRegistration:
-    properties:
-      blind_signer_id:
-        type: string
-      queue_index:
-        type: string
-    type: object
-  github_com_latch_backend_internal_service.RPCResourceConfig:
-    properties:
-      instructionLeeway:
-        type: integer
-    type: object
-  github_com_latch_backend_internal_service.RestorePreamble:
-    properties:
-      minResourceFee:
-        type: string
-      transactionData:
-        description: base64 XDR SorobanTransactionData for the restore tx
-        type: string
-    type: object
-  github_com_latch_backend_internal_service.SimResultEntry:
-    properties:
-      auth:
-        description: base64 XDR SorobanAuthorizationEntry values
-        items:
-          type: string
-        type: array
-      xdr:
-        description: base64 XDR return value (ScVal)
-        type: string
-    type: object
-  internal_handler.accountsListDataResponse:
+  handler.accountsListDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.accountsListResponse'
+        $ref: '#/definitions/handler.accountsListResponse'
     type: object
-  internal_handler.accountsListResponse:
+  handler.accountsListResponse:
     properties:
       accounts:
         items:
-          $ref: '#/definitions/internal_handler.smartAccountResponse'
+          $ref: '#/definitions/handler.smartAccountResponse'
         type: array
     type: object
-  internal_handler.addSignatureRequest:
+  handler.addSignatureRequest:
     properties:
       auth_entry_xdr:
         type: string
@@ -93,7 +22,7 @@ definitions:
     - auth_entry_xdr
     - blind_signer_id
     type: object
-  internal_handler.announceMembershipRequest:
+  handler.announceMembershipRequest:
     properties:
       member_blind_ids:
         items:
@@ -105,7 +34,7 @@ definitions:
     - member_blind_ids
     - wallet_ref
     type: object
-  internal_handler.apiErrorBody:
+  handler.apiErrorBody:
     properties:
       code:
         example: INTERNAL_ERROR
@@ -114,28 +43,89 @@ definitions:
         example: internal error
         type: string
     type: object
-  internal_handler.apiErrorResponse:
+  handler.apiErrorResponse:
     properties:
       error:
-        $ref: '#/definitions/internal_handler.apiErrorBody'
+        $ref: '#/definitions/handler.apiErrorBody'
     type: object
-  internal_handler.backupExistsDataResponse:
+  handler.backupExistsDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.backupExistsResponse'
+        $ref: '#/definitions/handler.backupExistsResponse'
     type: object
-  internal_handler.backupExistsResponse:
+  handler.backupExistsResponse:
     properties:
       exists:
         example: true
         type: boolean
     type: object
-  internal_handler.blobDataResponse:
+  handler.blobDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.encryptedBlobResponse'
+        $ref: '#/definitions/handler.encryptedBlobResponse'
     type: object
-  internal_handler.clientEncryptedBlob:
+  handler.buildSendV1Request:
+    properties:
+      amount:
+        type: string
+      asset_id:
+        type: string
+      contract_id:
+        type: string
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      public_key_hex:
+        description: |-
+          PublicKeyHex is an ed25519 signer's public key, so the send signs under
+          that exact key's rule.
+        type: string
+      recipient:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+    required:
+    - amount
+    - recipient
+    - signer_type
+    - smart_account_address
+    type: object
+  handler.buildSwapV1Request:
+    properties:
+      amount_in_raw:
+        type: string
+      amount_out_min_raw:
+        type: string
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      router_contract_id:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+      swap_chain_xdr:
+        type: string
+      token_in_contract_id:
+        type: string
+    required:
+    - amount_in_raw
+    - amount_out_min_raw
+    - signer_type
+    - smart_account_address
+    - swap_chain_xdr
+    - token_in_contract_id
+    type: object
+  handler.clientEncryptedBlob:
     properties:
       authTag:
         type: string
@@ -148,7 +138,93 @@ definitions:
       version:
         type: string
     type: object
-  internal_handler.createCosignRequest:
+  handler.confirmAddBackupSignerRequest:
+    properties:
+      context_rule_id:
+        type: integer
+      key_data_hex:
+        type: string
+      label:
+        type: string
+      network:
+        type: string
+      seq:
+        type: integer
+      smart_account_address:
+        type: string
+      tx_hash:
+        type: string
+    required:
+    - key_data_hex
+    - smart_account_address
+    - tx_hash
+    type: object
+  handler.confirmRemoveBackupSignerRequest:
+    properties:
+      context_rule_id:
+        type: integer
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      signer_id:
+        type: integer
+      smart_account_address:
+        type: string
+      tx_hash:
+        type: string
+    required:
+    - key_data_hex
+    - signer_id
+    - smart_account_address
+    - tx_hash
+    type: object
+  handler.confirmRuleV1Request:
+    properties:
+      network:
+        type: string
+      smart_account_address:
+        type: string
+      tx_hash:
+        type: string
+    required:
+    - smart_account_address
+    - tx_hash
+    type: object
+  handler.createAllowanceV1Request:
+    properties:
+      asset_id:
+        type: string
+      duration_seconds:
+        type: integer
+      key_data_hex:
+        type: string
+      limit:
+        type: string
+      network:
+        type: string
+      period:
+        type: string
+      public_key_hex:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+      spender_public_key_hex:
+        type: string
+    required:
+    - asset_id
+    - duration_seconds
+    - limit
+    - period
+    - signer_type
+    - smart_account_address
+    - spender_public_key_hex
+    type: object
+  handler.createCosignRequest:
     properties:
       network:
         type: string
@@ -165,7 +241,7 @@ definitions:
     - threshold
     - unsigned_tx_xdr
     type: object
-  internal_handler.createDepositIntentRequest:
+  handler.createDepositIntentRequest:
     properties:
       expected_amt:
         description: |-
@@ -197,7 +273,39 @@ definitions:
     required:
     - smart_account_address
     type: object
-  internal_handler.deployChallengeRequest:
+  handler.createSessionV1Request:
+    properties:
+      allowed_fns:
+        items:
+          type: string
+        type: array
+      duration_seconds:
+        type: integer
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      public_key_hex:
+        type: string
+      session_public_key_hex:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+      target_contract:
+        type: string
+    required:
+    - allowed_fns
+    - duration_seconds
+    - session_public_key_hex
+    - signer_type
+    - smart_account_address
+    - target_contract
+    type: object
+  handler.deployChallengeRequest:
     properties:
       key_ref:
         type: string
@@ -209,36 +317,36 @@ definitions:
     - key_ref
     - key_type
     type: object
-  internal_handler.deployEd25519Request:
+  handler.deployEd25519Request:
     properties:
       network:
         type: string
       proof:
-        $ref: '#/definitions/internal_handler.deployProof'
+        $ref: '#/definitions/handler.deployProof'
       public_key_hex:
         type: string
     required:
     - proof
     - public_key_hex
     type: object
-  internal_handler.deployGAddressRequest:
+  handler.deployGAddressRequest:
     properties:
       g_address:
         type: string
       network:
         type: string
       proof:
-        $ref: '#/definitions/internal_handler.deployProof'
+        $ref: '#/definitions/handler.deployProof'
     required:
     - g_address
     - proof
     type: object
-  internal_handler.deployMultisigRequest:
+  handler.deployMultisigRequest:
     properties:
       network:
         type: string
       proof:
-        $ref: '#/definitions/internal_handler.deployProof'
+        $ref: '#/definitions/handler.deployProof'
       proof_key_ref:
         type: string
       proof_key_type:
@@ -250,7 +358,7 @@ definitions:
         type: string
       signers:
         items:
-          $ref: '#/definitions/internal_handler.deployMultisigSigner'
+          $ref: '#/definitions/handler.deployMultisigSigner'
         type: array
       threshold:
         type: integer
@@ -262,7 +370,7 @@ definitions:
     - signers
     - threshold
     type: object
-  internal_handler.deployMultisigSigner:
+  handler.deployMultisigSigner:
     properties:
       g_address:
         description: GAddress is the classic Stellar account, for "delegated" only.
@@ -278,7 +386,7 @@ definitions:
     required:
     - type
     type: object
-  internal_handler.deployProof:
+  handler.deployProof:
     properties:
       authenticator_data:
         description: WebAuthn assertion parts — passkey deploys only.
@@ -293,19 +401,29 @@ definitions:
     - nonce
     - signature
     type: object
-  internal_handler.deployWebauthnRequest:
+  handler.deployWebauthnRequest:
     properties:
       key_data_hex:
+        type: string
+      label:
+        description: |-
+          Label and Seq feed the passkey-credential recovery index (see
+          passkeyCredentialRegisterService) so a device that only regains this
+          passkey — via iCloud Keychain / Google Password Manager sync — can
+          recover the wallet's address and name later. Both optional: omitting
+          them still deploys the account, just without a recoverable label.
         type: string
       network:
         type: string
       proof:
-        $ref: '#/definitions/internal_handler.deployProof'
+        $ref: '#/definitions/handler.deployProof'
+      seq:
+        type: integer
     required:
     - key_data_hex
     - proof
     type: object
-  internal_handler.depositForwardResponse:
+  handler.depositForwardResponse:
     properties:
       amount:
         type: string
@@ -320,12 +438,12 @@ definitions:
       tx_hash:
         type: string
     type: object
-  internal_handler.depositIntentDataResponse:
+  handler.depositIntentDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.depositIntentResponse'
+        $ref: '#/definitions/handler.depositIntentResponse'
     type: object
-  internal_handler.depositIntentResponse:
+  handler.depositIntentResponse:
     properties:
       expires_at:
         example: "2026-07-15T13:00:00Z"
@@ -340,36 +458,38 @@ definitions:
         example: GB3POOLADDRESSEXAMPLE
         type: string
     type: object
-  internal_handler.depositStatusDataResponse:
+  handler.depositStatusDataResponse:
     properties:
       data:
         $ref: '#/definitions/internal_handler.depositStatusResponse'
     type: object
-  internal_handler.depositStatusResponse:
-    properties:
-      c_address:
-        type: string
-      expires_at:
-        type: string
-      forwards:
-        items:
-          $ref: '#/definitions/internal_handler.depositForwardResponse'
-        type: array
-      intent_id:
-        type: string
-      memo_id:
-        type: string
-      pool_address:
-        type: string
-      status:
-        type: string
-    type: object
-  internal_handler.encryptedBlobResponse:
+  handler.encryptedBlobResponse:
     properties:
       encrypted_blob:
-        $ref: '#/definitions/internal_handler.clientEncryptedBlob'
+        $ref: '#/definitions/handler.clientEncryptedBlob'
     type: object
-  internal_handler.historyDataInner:
+  handler.extendRuleV1Request:
+    properties:
+      duration_seconds:
+        type: integer
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      public_key_hex:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+    required:
+    - duration_seconds
+    - signer_type
+    - smart_account_address
+    type: object
+  handler.historyDataInner:
     properties:
       network:
         example: testnet
@@ -380,12 +500,12 @@ definitions:
           type: object
         type: array
     type: object
-  internal_handler.historyDataResponse:
+  handler.historyDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.historyDataInner'
+        $ref: '#/definitions/handler.historyDataInner'
     type: object
-  internal_handler.initiateRecoveryRequest:
+  handler.initiateRecoveryRequest:
     properties:
       email:
         example: user@example.com
@@ -393,71 +513,66 @@ definitions:
     required:
     - email
     type: object
-  internal_handler.logoutRequest:
+  handler.logoutRequest:
     properties:
       refresh_token:
         type: string
     required:
     - refresh_token
     type: object
-  internal_handler.markSubmittedRequest:
+  handler.lookupPasskeyCredentialRequest:
+    properties:
+      authenticator_data:
+        type: string
+      client_data_json:
+        type: string
+      credential_id:
+        type: string
+      nonce:
+        type: string
+      signature:
+        type: string
+    required:
+    - authenticator_data
+    - client_data_json
+    - credential_id
+    - nonce
+    - signature
+    type: object
+  handler.markSubmittedRequest:
     properties:
       tx_hash:
         type: string
     required:
     - tx_hash
     type: object
-  internal_handler.messageDataResponse:
+  handler.messageDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.messageResponse'
+        $ref: '#/definitions/handler.messageResponse'
     type: object
-  internal_handler.messageResponse:
+  handler.messageResponse:
     properties:
       message:
         example: OTP sent
         type: string
     type: object
-  internal_handler.stellarPricesLookupDataResponse:
+  handler.pricesDataResponse:
     properties:
       currency:
         example: usd
         type: string
       data:
         additionalProperties:
-          allOf:
-          - $ref: '#/definitions/github_com_latch_backend_internal_service.StellarPriceData'
-          x-nullable: true
-        description: Data maps canonical identities to prices; unsupported or unavailable values are null.
+          $ref: '#/definitions/service.PriceData'
         type: object
     type: object
-  internal_handler.stellarPricesLookupRequest:
-    properties:
-      assets:
-        items:
-          $ref: '#/definitions/github_com_latch_backend_internal_service.AssetIdentity'
-        maxItems: 25
-        minItems: 1
-        type: array
-    required:
-    - assets
-    type: object
-  internal_handler.pricesDataResponse:
-    properties:
-      currency:
-        example: usd
-        type: string
-      data:
-        additionalProperties:
-          $ref: '#/definitions/github_com_latch_backend_internal_service.PriceData'
-        type: object
-    type: object
-  internal_handler.recoveryTokenDataResponse:
+  handler.recoveryTokenDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.recoveryTokenResponse'
+        $ref: '#/definitions/handler.recoveryTokenResponse'
     type: object
-  internal_handler.recoveryTokenResponse:
+  handler.recoveryTokenResponse:
     properties:
       expires_in:
         example: 900
@@ -465,33 +580,42 @@ definitions:
       recovery_token:
         type: string
     type: object
-  internal_handler.refreshRequest:
+  handler.refreshRequest:
     properties:
       refresh_token:
         type: string
     required:
     - refresh_token
     type: object
-  internal_handler.registerAccountRequest:
+  handler.registerAccountRequest:
     properties:
       smart_account_address:
         type: string
     required:
     - smart_account_address
     type: object
-  internal_handler.registerPushTokenRequest:
+  handler.registerPushDeviceRequest:
+    properties:
+      platform:
+        type: string
+      push_token:
+        type: string
+    required:
+    - push_token
+    type: object
+  handler.registerPushTokenRequest:
     properties:
       push_token:
         type: string
       registrations:
         items:
-          $ref: '#/definitions/github_com_latch_backend_internal_service.PushRegistration'
+          $ref: '#/definitions/service.PushRegistration'
         type: array
     required:
     - push_token
     - registrations
     type: object
-  internal_handler.registerRequest:
+  handler.registerRequest:
     properties:
       email:
         example: user@example.com
@@ -499,7 +623,7 @@ definitions:
     required:
     - email
     type: object
-  internal_handler.relayRequest:
+  handler.relayRequest:
     properties:
       network:
         type: string
@@ -508,7 +632,7 @@ definitions:
     required:
     - xdr
     type: object
-  internal_handler.relayResponse:
+  handler.relayResponse:
     properties:
       error:
         type: string
@@ -517,23 +641,41 @@ definitions:
       status:
         type: string
     type: object
-  internal_handler.simulateDataResponse:
+  handler.revokeRuleV1Request:
+    properties:
+      key_data_hex:
+        type: string
+      network:
+        type: string
+      public_key_hex:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+    required:
+    - signer_type
+    - smart_account_address
+    type: object
+  handler.simulateDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.simulateResponse'
+        $ref: '#/definitions/handler.simulateResponse'
     type: object
-  internal_handler.simulateRequest:
+  handler.simulateRequest:
     properties:
       network:
         type: string
       resourceConfig:
-        $ref: '#/definitions/github_com_latch_backend_internal_service.RPCResourceConfig'
+        $ref: '#/definitions/service.RPCResourceConfig'
       xdr:
         type: string
     required:
     - xdr
     type: object
-  internal_handler.simulateResponse:
+  handler.simulateResponse:
     properties:
       error:
         type: string
@@ -546,37 +688,60 @@ definitions:
       min_resource_fee:
         type: string
       restore_preamble:
-        $ref: '#/definitions/github_com_latch_backend_internal_service.RestorePreamble'
+        $ref: '#/definitions/service.RestorePreamble'
       results:
         items:
-          $ref: '#/definitions/github_com_latch_backend_internal_service.SimResultEntry'
+          $ref: '#/definitions/service.SimResultEntry'
         type: array
       transaction_data:
         type: string
     type: object
-  internal_handler.smartAccountResponse:
+  handler.smartAccountResponse:
     properties:
       smart_account_address:
         example: CABC123...
         type: string
     type: object
-  internal_handler.storeBackupRequest:
+  handler.stellarPricesLookupDataResponse:
+    properties:
+      currency:
+        example: usd
+        type: string
+      data:
+        additionalProperties:
+          $ref: '#/definitions/service.StellarPriceData'
+        description: Data maps canonical identities to prices; unsupported or unavailable
+          values are null.
+        type: object
+    type: object
+  handler.stellarPricesLookupRequest:
+    properties:
+      assets:
+        items:
+          $ref: '#/definitions/service.AssetIdentity'
+        maxItems: 25
+        minItems: 1
+        type: array
+    required:
+    - assets
+    type: object
+  handler.storeBackupRequest:
     properties:
       encrypted_blob:
-        $ref: '#/definitions/internal_handler.clientEncryptedBlob'
+        $ref: '#/definitions/handler.clientEncryptedBlob'
       smart_account_address:
         type: string
     required:
     - smart_account_address
     type: object
-  internal_handler.storeWCKBundleRequest:
+  handler.storeWCKBundleRequest:
     properties:
       bundle:
         type: string
     required:
     - bundle
     type: object
-  internal_handler.submitTransactionRequest:
+  handler.submitTransactionRequest:
     properties:
       auth_entries:
         description: |-
@@ -596,12 +761,12 @@ definitions:
     - auth_entries
     - tx_xdr
     type: object
-  internal_handler.tokenDataResponse:
+  handler.tokenDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.tokenResponse'
+        $ref: '#/definitions/handler.tokenResponse'
     type: object
-  internal_handler.tokenResponse:
+  handler.tokenResponse:
     properties:
       access_token:
         type: string
@@ -611,7 +776,28 @@ definitions:
       refresh_token:
         type: string
     type: object
-  internal_handler.verifyRecoveryRequest:
+  handler.updateAllowanceV1Request:
+    properties:
+      key_data_hex:
+        type: string
+      limit:
+        type: string
+      network:
+        type: string
+      public_key_hex:
+        type: string
+      signer_g:
+        type: string
+      signer_type:
+        type: string
+      smart_account_address:
+        type: string
+    required:
+    - limit
+    - signer_type
+    - smart_account_address
+    type: object
+  handler.verifyRecoveryRequest:
     properties:
       email:
         example: user@example.com
@@ -623,7 +809,7 @@ definitions:
     - email
     - otp
     type: object
-  internal_handler.verifyRequest:
+  handler.verifyRequest:
     properties:
       email:
         example: user@example.com
@@ -635,7 +821,7 @@ definitions:
     - email
     - otp
     type: object
-  internal_handler.walletChallengeRequest:
+  handler.walletChallengeRequest:
     properties:
       key_type:
         type: string
@@ -648,7 +834,7 @@ definitions:
     - key_type
     - wallet
     type: object
-  internal_handler.walletSignInRequest:
+  handler.walletSignInRequest:
     properties:
       authenticator_data:
         description: Passkey (WebAuthn) assertion fields — all standard base64.
@@ -675,14 +861,141 @@ definitions:
     - nonce
     - wallet
     type: object
-  internal_handler_webapp.approveDelegatedBeginRequest:
+  internal_handler.depositStatusResponse:
+    properties:
+      c_address:
+        type: string
+      expires_at:
+        type: string
+      forwards:
+        items:
+          $ref: '#/definitions/handler.depositForwardResponse'
+        type: array
+      intent_id:
+        type: string
+      memo_id:
+        type: string
+      pool_address:
+        type: string
+      status:
+        type: string
+    type: object
+  service.AssetIdentity:
+    properties:
+      code:
+        type: string
+      contract_id:
+        type: string
+      issuer:
+        type: string
+      type:
+        $ref: '#/definitions/service.AssetKind'
+    required:
+    - type
+    type: object
+  service.AssetKind:
+    enum:
+    - native
+    - classic
+    - contract
+    type: string
+    x-enum-varnames:
+    - AssetKindNative
+    - AssetKindClassic
+    - AssetKindContract
+  service.PriceData:
+    properties:
+      change_24h:
+        description: percentage, e.g. -1.23
+        type: number
+      price:
+        description: price in the requested currency as string, e.g. "0.1423"
+        type: string
+    type: object
+  service.PushRegistration:
+    properties:
+      blind_signer_id:
+        type: string
+      queue_index:
+        type: string
+    type: object
+  service.RPCResourceConfig:
+    properties:
+      instructionLeeway:
+        type: integer
+    type: object
+  service.RestorePreamble:
+    properties:
+      minResourceFee:
+        type: string
+      transactionData:
+        description: base64 XDR SorobanTransactionData for the restore tx
+        type: string
+    type: object
+  service.SimResultEntry:
+    properties:
+      auth:
+        description: base64 XDR SorobanAuthorizationEntry values
+        items:
+          type: string
+        type: array
+      xdr:
+        description: base64 XDR return value (ScVal)
+        type: string
+    type: object
+  service.StellarPriceData:
+    properties:
+      change_24h:
+        type: number
+        x-nullable: true
+      price:
+        type: string
+    type: object
+  webapp.NewMultisigMember:
+    properties:
+      credentialId:
+        type: string
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      label:
+        type: string
+      memberType:
+        description: '"webauthn" | "delegated"'
+        type: string
+    type: object
+  webapp.addSignerRequest:
+    properties:
+      callerCredentialId:
+        description: |-
+          CallerCredentialID is the passkey active in the extension right now —
+          must have been proved by this session's own WebAuthn ceremony and be
+          an authorized signer of SmartAccountAddress
+          (LATCH_BACKEND_SIGNER_IDENTITY.md §3). Deliberately not
+          binding:"required" — a missing value must produce requireProvedSigner's
+          401 signer_not_proved, not ShouldBindJSON's generic 400.
+        type: string
+      credentialId:
+        type: string
+      keyDataHex:
+        type: string
+      network:
+        type: string
+      smartAccountAddress:
+        type: string
+    required:
+    - keyDataHex
+    - smartAccountAddress
+    type: object
+  webapp.approveDelegatedBeginRequest:
     properties:
       memberId:
         type: string
     required:
     - memberId
     type: object
-  internal_handler_webapp.approveDelegatedFinishRequest:
+  webapp.approveDelegatedFinishRequest:
     properties:
       memberId:
         type: string
@@ -695,7 +1008,7 @@ definitions:
     - signedAuthEntryBase64
     - signerAddress
     type: object
-  internal_handler_webapp.approveWebauthnRequest:
+  webapp.approveWebauthnRequest:
     properties:
       memberId:
         type: string
@@ -705,7 +1018,7 @@ definitions:
     - memberId
     - sigDataXdrHex
     type: object
-  internal_handler_webapp.backupPasskeyRequest:
+  webapp.backupPasskeyRequest:
     properties:
       label:
         example: my phone
@@ -716,7 +1029,7 @@ definitions:
     required:
     - smartAccountAddress
     type: object
-  internal_handler_webapp.backupPasskeyResponse:
+  webapp.backupPasskeyResponse:
     properties:
       next:
         example: Call /api/webauthn/registration/* to register a second passkey, then
@@ -726,14 +1039,14 @@ definitions:
         example: true
         type: boolean
     type: object
-  internal_handler_webapp.beginCeremonyRequest:
+  webapp.beginCeremonyRequest:
     properties:
       chromeExtensionId:
         type: string
       displayName:
         type: string
     type: object
-  internal_handler_webapp.buildCounterRequest:
+  webapp.buildCounterRequest:
     properties:
       signerG:
         type: string
@@ -742,7 +1055,7 @@ definitions:
     required:
     - smartAccountAddress
     type: object
-  internal_handler_webapp.buildDelegatedCounterRequest:
+  webapp.buildDelegatedCounterRequest:
     properties:
       gAddress:
         type: string
@@ -752,7 +1065,7 @@ definitions:
     - gAddress
     - smartAccountAddress
     type: object
-  internal_handler_webapp.buildSendRequest:
+  webapp.buildSendRequest:
     properties:
       amount:
         type: string
@@ -760,7 +1073,19 @@ definitions:
         type: string
       contractId:
         type: string
+      keyDataHex:
+        description: |-
+          KeyDataHex identifies which passkey will sign — required to pick the
+          right context rule once the account has a backup signer (each gets
+          its own dedicated rule; see webapp.TransactionService.AddSigner).
+          Optional and ignored for accounts with no backup signer.
+        type: string
       network:
+        type: string
+      publicKeyHex:
+        description: |-
+          PublicKeyHex is an ed25519 signer's public key, so the send signs under
+          that exact key's rule. Optional.
         type: string
       recipient:
         type: string
@@ -776,11 +1101,16 @@ definitions:
     - signerType
     - smartAccountAddress
     type: object
-  internal_handler_webapp.buildSwapRequest:
+  webapp.buildSwapRequest:
     properties:
       amountInRaw:
         type: string
       amountOutMinRaw:
+        type: string
+      keyDataHex:
+        description: |-
+          KeyDataHex identifies which passkey will sign — see
+          buildSendRequest.KeyDataHex's doc comment.
         type: string
       network:
         type: string
@@ -806,13 +1136,110 @@ definitions:
     - swapChainXdr
     - tokenInContractId
     type: object
-  internal_handler_webapp.counterResponse:
+  webapp.confirmAddSignerRequest:
+    properties:
+      callerCredentialId:
+        description: |-
+          CallerCredentialID — see addSignerRequest.CallerCredentialID. Checked
+          against the account's *existing* signers, since CredentialID (the new
+          backup being confirmed) isn't one yet
+          (LATCH_BACKEND_SIGNER_IDENTITY.md §3: a valid chain result is not
+          authorization to index an account the caller hasn't proved).
+        type: string
+      credentialId:
+        type: string
+      keyDataHex:
+        type: string
+      label:
+        type: string
+      network:
+        type: string
+      seq:
+        type: integer
+      smartAccountAddress:
+        type: string
+      txHash:
+        type: string
+    required:
+    - credentialId
+    - keyDataHex
+    - smartAccountAddress
+    - txHash
+    type: object
+  webapp.confirmRemoveSignerRequest:
+    properties:
+      callerCredentialId:
+        description: CallerCredentialID — see confirmAddSignerRequest.CallerCredentialID.
+        type: string
+      credentialId:
+        type: string
+      network:
+        type: string
+      smartAccountAddress:
+        type: string
+      txHash:
+        type: string
+    required:
+    - credentialId
+    - smartAccountAddress
+    - txHash
+    type: object
+  webapp.confirmRuleRequest:
+    properties:
+      callerCredentialId:
+        type: string
+      network:
+        type: string
+      smartAccountAddress:
+        type: string
+      txHash:
+        type: string
+    required:
+    - smartAccountAddress
+    - txHash
+    type: object
+  webapp.counterResponse:
     properties:
       value:
         example: 7
         type: integer
     type: object
-  internal_handler_webapp.createOnRampSessionRequest:
+  webapp.createAllowanceRequest:
+    properties:
+      assetId:
+        type: string
+      callerCredentialId:
+        type: string
+      durationSeconds:
+        type: integer
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      limit:
+        type: string
+      network:
+        type: string
+      period:
+        type: string
+      publicKeyHex:
+        type: string
+      signerType:
+        type: string
+      smartAccountAddress:
+        type: string
+      spenderPublicKeyHex:
+        type: string
+    required:
+    - assetId
+    - durationSeconds
+    - limit
+    - period
+    - signerType
+    - smartAccountAddress
+    - spenderPublicKeyHex
+    type: object
+  webapp.createOnRampSessionRequest:
     properties:
       cryptoCurrency:
         enum:
@@ -838,14 +1265,22 @@ definitions:
     required:
     - destinationCAddress
     type: object
-  internal_handler_webapp.createProposalRequest:
+  webapp.createProposalRequest:
     properties:
       amount:
         type: string
       assetId:
         type: string
+      memberId:
+        description: MemberID is the member whose signer "remove_signer" removes.
+        type: string
+      newMember:
+        allOf:
+        - $ref: '#/definitions/webapp.NewMultisigMember'
+        description: NewMember is the signer "add_signer" adds.
       operationKind:
-        description: '"counter_increment" | "sac_transfer"'
+        description: '"counter_increment" | "sac_transfer" | "set_threshold" | "add_signer"
+          | "remove_signer"'
         type: string
       recipient:
         type: string
@@ -855,13 +1290,50 @@ definitions:
         type: string
       targetContractId:
         type: string
+      threshold:
+        description: Threshold is the new threshold for "set_threshold".
+        type: integer
       tokenContractId:
         type: string
     required:
     - operationKind
     - smartAccountAddress
     type: object
-  internal_handler_webapp.createSignPayloadRequest:
+  webapp.createSessionRequest:
+    properties:
+      allowedFns:
+        items:
+          type: string
+        type: array
+      callerCredentialId:
+        type: string
+      durationSeconds:
+        type: integer
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      network:
+        type: string
+      publicKeyHex:
+        type: string
+      sessionPublicKeyHex:
+        type: string
+      signerType:
+        type: string
+      smartAccountAddress:
+        type: string
+      targetContract:
+        type: string
+    required:
+    - allowedFns
+    - durationSeconds
+    - sessionPublicKeyHex
+    - signerType
+    - smartAccountAddress
+    - targetContract
+    type: object
+  webapp.createSignPayloadRequest:
     properties:
       callback:
         example: https://example.com/callback
@@ -893,7 +1365,7 @@ definitions:
     - smartAccountAddress
     - unsignedTxXdr
     type: object
-  internal_handler_webapp.createSignPayloadResponse:
+  webapp.createSignPayloadResponse:
     properties:
       expiresAt:
         example: "2026-07-02T12:10:00Z"
@@ -902,13 +1374,13 @@ definitions:
         example: sp_1a2b3c4d5e6f7890abcdef1234567890
         type: string
     type: object
-  internal_handler_webapp.deployAccountRequest:
+  webapp.deployAccountRequest:
     properties:
       accountSaltHex:
         type: string
       signers:
         items:
-          $ref: '#/definitions/internal_handler_webapp.multisigSignerInitRequest'
+          $ref: '#/definitions/webapp.multisigSignerInitRequest'
         type: array
       threshold:
         type: integer
@@ -917,7 +1389,7 @@ definitions:
     - signers
     - threshold
     type: object
-  internal_handler_webapp.deployDelegatedSmartAccountRequest:
+  webapp.deployDelegatedSmartAccountRequest:
     properties:
       gAddress:
         type: string
@@ -926,7 +1398,7 @@ definitions:
     required:
     - gAddress
     type: object
-  internal_handler_webapp.deploySmartAccountRequest:
+  webapp.deploySmartAccountRequest:
     properties:
       credentialId:
         type: string
@@ -938,13 +1410,13 @@ definitions:
     - credentialId
     - keyDataHex
     type: object
-  internal_handler_webapp.draftAccountRequest:
+  webapp.draftAccountRequest:
     properties:
       accountSaltHex:
         type: string
       signers:
         items:
-          $ref: '#/definitions/internal_handler_webapp.multisigSignerInitRequest'
+          $ref: '#/definitions/webapp.multisigSignerInitRequest'
         type: array
       threshold:
         type: integer
@@ -952,7 +1424,7 @@ definitions:
     - signers
     - threshold
     type: object
-  internal_handler_webapp.draftMemberRequest:
+  webapp.draftMemberRequest:
     properties:
       credentialId:
         type: string
@@ -970,25 +1442,63 @@ definitions:
     - label
     - memberType
     type: object
-  internal_handler_webapp.finishAuthenticationRequest:
+  webapp.extendRuleRequest:
+    properties:
+      callerCredentialId:
+        type: string
+      durationSeconds:
+        type: integer
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      network:
+        type: string
+      publicKeyHex:
+        type: string
+      signerType:
+        type: string
+      smartAccountAddress:
+        type: string
+    required:
+    - durationSeconds
+    - signerType
+    - smartAccountAddress
+    type: object
+  webapp.finishAuthenticationRequest:
     properties:
       chromeExtensionId:
         type: string
       response:
-        $ref: '#/definitions/internal_handler_webapp.publicKeyCredentialJSON'
+        $ref: '#/definitions/webapp.publicKeyCredentialJSON'
     required:
     - response
     type: object
-  internal_handler_webapp.finishRegistrationRequest:
+  webapp.finishRegistrationRequest:
     properties:
+      callerCredentialId:
+        description: |-
+          CallerCredentialID — see addSignerRequest.CallerCredentialID
+          (account_signer.go). Only read by AttachSignerFinish; RegistrationFinish
+          ignores it (a brand-new registration has no existing signer to prove).
+        type: string
       chromeExtensionId:
         type: string
+      displayName:
+        description: |-
+          DisplayName and Seq feed the passkey-credential recovery index (see
+          credentialSvc.Register below) so a fresh device restoring this passkey
+          gets its label back. Both optional: an older client that sends neither
+          gets today's behavior (label "", seq 0) rather than a hard error.
+        type: string
       response:
-        $ref: '#/definitions/internal_handler_webapp.publicKeyCredentialJSON'
+        $ref: '#/definitions/webapp.publicKeyCredentialJSON'
+      seq:
+        type: integer
     required:
     - response
     type: object
-  internal_handler_webapp.multisigSignerInitRequest:
+  webapp.multisigSignerInitRequest:
     properties:
       gAddress:
         type: string
@@ -1001,7 +1511,7 @@ definitions:
     required:
     - type
     type: object
-  internal_handler_webapp.onRampIntentResponse:
+  webapp.onRampIntentResponse:
     properties:
       createdAt:
         example: "2026-07-02T12:00:00Z"
@@ -1039,7 +1549,7 @@ definitions:
         example: "2026-07-02T12:05:00Z"
         type: string
     type: object
-  internal_handler_webapp.onRampPoolResponse:
+  webapp.onRampPoolResponse:
     properties:
       network:
         example: testnet
@@ -1049,13 +1559,13 @@ definitions:
         type: string
       recentTransactions:
         items:
-          $ref: '#/definitions/internal_handler_webapp.onRampPoolTransactionResponse'
+          $ref: '#/definitions/webapp.onRampPoolTransactionResponse'
         type: array
       xlmBalance:
         example: "1234.5000000"
         type: string
     type: object
-  internal_handler_webapp.onRampPoolTransactionResponse:
+  webapp.onRampPoolTransactionResponse:
     properties:
       createdAt:
         example: "2026-07-02T12:00:00Z"
@@ -1073,7 +1583,7 @@ definitions:
         example: a1b2c3...
         type: string
     type: object
-  internal_handler_webapp.onRampSessionResponse:
+  webapp.onRampSessionResponse:
     properties:
       destinationCAddress:
         example: CABC...XYZ
@@ -1109,9 +1619,14 @@ definitions:
         example: https://buy.moonpay.com?apiKey=...&signature=...
         type: string
     type: object
-  internal_handler_webapp.prepareSignRequest:
+  webapp.prepareSignRequest:
     properties:
       feePayerG:
+        type: string
+      keyDataHex:
+        description: |-
+          KeyDataHex identifies which passkey will sign — see
+          buildSendRequest.KeyDataHex's doc comment.
         type: string
       network:
         type: string
@@ -1127,14 +1642,14 @@ definitions:
     - smartAccountAddress
     - unsignedTxXdr
     type: object
-  internal_handler_webapp.publicKeyCredentialJSON:
+  webapp.publicKeyCredentialJSON:
     properties:
       id:
         type: string
       rawId:
         type: string
       response:
-        $ref: '#/definitions/internal_handler_webapp.publicKeyCredentialResponseJSON'
+        $ref: '#/definitions/webapp.publicKeyCredentialResponseJSON'
       transports:
         items:
           type: string
@@ -1146,7 +1661,7 @@ definitions:
     - rawId
     - response
     type: object
-  internal_handler_webapp.publicKeyCredentialResponseJSON:
+  webapp.publicKeyCredentialResponseJSON:
     properties:
       attestationObject:
         type: string
@@ -1159,13 +1674,13 @@ definitions:
     required:
     - clientDataJSON
     type: object
-  internal_handler_webapp.registerAccountRequest:
+  webapp.registerAccountRequest:
     properties:
       accountSaltHex:
         type: string
       members:
         items:
-          $ref: '#/definitions/internal_handler_webapp.registerMemberRequest'
+          $ref: '#/definitions/webapp.registerMemberRequest'
         type: array
       smartAccountAddress:
         type: string
@@ -1177,7 +1692,7 @@ definitions:
     - smartAccountAddress
     - threshold
     type: object
-  internal_handler_webapp.registerMemberRequest:
+  webapp.registerMemberRequest:
     properties:
       credentialId:
         type: string
@@ -1192,14 +1707,49 @@ definitions:
     required:
     - type
     type: object
-  internal_handler_webapp.setActiveAccountRequest:
+  webapp.removeSignerRequest:
+    properties:
+      callerCredentialId:
+        description: CallerCredentialID — see addSignerRequest.CallerCredentialID.
+        type: string
+      credentialId:
+        type: string
+      network:
+        type: string
+      smartAccountAddress:
+        type: string
+    required:
+    - credentialId
+    - smartAccountAddress
+    type: object
+  webapp.revokeRuleRequest:
+    properties:
+      callerCredentialId:
+        type: string
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      network:
+        type: string
+      publicKeyHex:
+        type: string
+      signerType:
+        type: string
+      smartAccountAddress:
+        type: string
+    required:
+    - signerType
+    - smartAccountAddress
+    type: object
+  webapp.setActiveAccountRequest:
     properties:
       smartAccountAddress:
         type: string
     required:
     - smartAccountAddress
     type: object
-  internal_handler_webapp.setupSendRulesRequest:
+  webapp.setupSendRulesRequest:
     properties:
       assetId:
         type: string
@@ -1223,7 +1773,7 @@ definitions:
     - signerType
     - smartAccountAddress
     type: object
-  internal_handler_webapp.setupSwapRulesRequest:
+  webapp.setupSwapRulesRequest:
     properties:
       gAddress:
         type: string
@@ -1244,7 +1794,7 @@ definitions:
     required:
     - smartAccountAddress
     type: object
-  internal_handler_webapp.submitDelegatedRequest:
+  webapp.submitDelegatedRequest:
     properties:
       authEntriesXdr:
         items:
@@ -1274,7 +1824,7 @@ definitions:
     - signerAddress
     - txXdr
     type: object
-  internal_handler_webapp.submitWebAuthnRequest:
+  webapp.submitWebAuthnRequest:
     properties:
       authEntriesXdr:
         items:
@@ -1301,14 +1851,37 @@ definitions:
     - sigDataXdr
     - txXdr
     type: object
-  internal_handler_webapp.updateDraftThresholdRequest:
+  webapp.updateAllowanceRequest:
+    properties:
+      callerCredentialId:
+        type: string
+      gAddress:
+        type: string
+      keyDataHex:
+        type: string
+      limit:
+        type: string
+      network:
+        type: string
+      publicKeyHex:
+        type: string
+      signerType:
+        type: string
+      smartAccountAddress:
+        type: string
+    required:
+    - limit
+    - signerType
+    - smartAccountAddress
+    type: object
+  webapp.updateDraftThresholdRequest:
     properties:
       threshold:
         type: integer
     required:
     - threshold
     type: object
-  internal_handler_webapp.updateOnRampIntentRequest:
+  webapp.updateOnRampIntentRequest:
     properties:
       moonpayTransactionId:
         example: tx_abc123
@@ -1322,7 +1895,7 @@ definitions:
         example: pending
         type: string
     type: object
-  internal_handler_webapp.webappErrorResponse:
+  webapp.webappErrorResponse:
     properties:
       code:
         example: internal_error
@@ -1344,8 +1917,16 @@ info:
 paths:
   /api/accounts:
     get:
-      description: Returns every smart account (seed and passkey wallets) owned by
-        the session user.
+      description: Returns every smart account this session has proved a signer credential
+        for via a WebAuthn ceremony — never every wallet the cookie's user row happens
+        to own. Pass ?credentialId= to narrow to the single wallet for that passkey;
+        it must itself have been proved by this session (the query param is not treated
+        as proof).
+      parameters:
+      - description: base64url WebAuthn credential ID to filter by
+        in: query
+        name: credentialId
+        type: string
       produces:
       - application/json
       responses:
@@ -1357,10 +1938,55 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
-      summary: List the session user's smart accounts
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: List the session's proved smart accounts
       tags:
       - accounts
+  /api/accounts/{smartAccountAddress}/signers/passkey/register:
+    post:
+      consumes:
+      - application/json
+      description: Verifies a WebAuthn registration ceremony and records the new credential
+        as a pending signer of an existing smart account, without deploying anything.
+        The caller must already hold a credential that's an authorized signer of the
+        target account. The signer isn't authorized on-chain until POST /api/smart-account/add-signer's
+        built transaction is signed (by an existing signer) and submitted, then confirmed
+        via POST /api/smart-account/add-signer/confirm.
+      parameters:
+      - description: Existing smart account address
+        in: path
+        name: smartAccountAddress
+        required: true
+        type: string
+      - description: WebAuthn attestation response
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.finishRegistrationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Attach a second passkey as a pending backup signer
+      tags:
+      - webauthn
   /api/accounts/set-active:
     post:
       consumes:
@@ -1373,7 +1999,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.setActiveAccountRequest'
+          $ref: '#/definitions/webapp.setActiveAccountRequest'
       produces:
       - application/json
       responses:
@@ -1385,7 +2011,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Set the active smart account cookie
       tags:
       - accounts
@@ -1400,11 +2026,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.counterResponse'
+            $ref: '#/definitions/webapp.counterResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get the demo counter value
       tags:
       - counter
@@ -1421,7 +2047,7 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: List the session user's deployed multisig accounts
       tags:
       - multisig-accounts
@@ -1438,7 +2064,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.deployAccountRequest'
+          $ref: '#/definitions/webapp.deployAccountRequest'
       produces:
       - application/json
       responses:
@@ -1450,7 +2076,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Deploy a multisig account on-chain
       tags:
       - multisig-accounts
@@ -1467,7 +2093,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.draftAccountRequest'
+          $ref: '#/definitions/webapp.draftAccountRequest'
       produces:
       - application/json
       responses:
@@ -1479,7 +2105,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Predict a multisig account address from signers
       tags:
       - multisig-accounts
@@ -1495,7 +2121,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.registerAccountRequest'
+          $ref: '#/definitions/webapp.registerAccountRequest'
       produces:
       - application/json
       responses:
@@ -1507,7 +2133,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Register a deployed multisig account for the session user
       tags:
       - multisig-accounts
@@ -1532,11 +2158,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get the session user's active multisig draft
       tags:
       - multisig-drafts
@@ -1554,7 +2180,7 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Create a new multisig draft
       tags:
       - multisig-drafts
@@ -1579,7 +2205,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get a multisig draft by ID
       tags:
       - multisig-drafts
@@ -1597,7 +2223,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.updateDraftThresholdRequest'
+          $ref: '#/definitions/webapp.updateDraftThresholdRequest'
       produces:
       - application/json
       responses:
@@ -1609,11 +2235,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Update a multisig draft's signature threshold
       tags:
       - multisig-drafts
@@ -1639,15 +2265,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Deploy a multisig draft on-chain
       tags:
       - multisig-drafts
@@ -1668,7 +2294,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.draftMemberRequest'
+          $ref: '#/definitions/webapp.draftMemberRequest'
       produces:
       - application/json
       responses:
@@ -1680,15 +2306,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Add a member to a multisig draft
       tags:
       - multisig-drafts
@@ -1716,7 +2342,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Remove a member from a multisig draft
       tags:
       - multisig-drafts
@@ -1741,11 +2367,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Predict a draft's deploy address
       tags:
       - multisig-drafts
@@ -1763,7 +2389,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -1775,19 +2401,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin a draft passkey authentication ceremony
       tags:
       - multisig-draft-webauthn
@@ -1806,7 +2432,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishAuthenticationRequest'
+          $ref: '#/definitions/webapp.finishAuthenticationRequest'
       produces:
       - application/json
       responses:
@@ -1818,15 +2444,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish a draft passkey authentication ceremony
       tags:
       - multisig-draft-webauthn
@@ -1846,7 +2472,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -1858,19 +2484,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin enrolling a passkey signer for a draft
       tags:
       - multisig-draft-webauthn
@@ -1892,7 +2518,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishRegistrationRequest'
+          $ref: '#/definitions/webapp.finishRegistrationRequest'
       produces:
       - application/json
       responses:
@@ -1904,15 +2530,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish enrolling a passkey signer for a draft
       tags:
       - multisig-draft-webauthn
@@ -1937,7 +2563,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get a draft's public view by invite token
       tags:
       - multisig-join
@@ -1956,7 +2582,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.draftMemberRequest'
+          $ref: '#/definitions/webapp.draftMemberRequest'
       produces:
       - application/json
       responses:
@@ -1968,15 +2594,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Join a draft as a member via invite token
       tags:
       - multisig-join
@@ -1994,7 +2620,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -2006,15 +2632,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin a passkey authentication ceremony via invite token
       tags:
       - multisig-join
@@ -2033,7 +2659,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishAuthenticationRequest'
+          $ref: '#/definitions/webapp.finishAuthenticationRequest'
       produces:
       - application/json
       responses:
@@ -2045,11 +2671,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish a passkey authentication ceremony via invite token
       tags:
       - multisig-join
@@ -2067,7 +2693,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -2079,15 +2705,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin enrolling a passkey signer via invite token
       tags:
       - multisig-join
@@ -2108,7 +2734,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishRegistrationRequest'
+          $ref: '#/definitions/webapp.finishRegistrationRequest'
       produces:
       - application/json
       responses:
@@ -2120,11 +2746,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish enrolling a passkey signer via invite token
       tags:
       - multisig-join
@@ -2147,27 +2773,31 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: List proposals for a multisig account
       tags:
       - multisig-proposals
     post:
       consumes:
       - application/json
-      description: Builds an unsigned operation against a multisig smart account and
-        stores it as a pending proposal awaiting signer approvals. operationKind must
-        be "sac_transfer" (asset transfer) or "counter_increment" (contract call).
+      description: 'Builds an unsigned operation against a multisig smart account
+        and stores it as a pending proposal awaiting signer approvals. operationKind
+        must be "sac_transfer" (asset transfer), "counter_increment" (contract call),
+        or one signer or threshold change: "set_threshold" (threshold), "add_signer"
+        (newMember) or "remove_signer" (memberId). A change to both the signers and
+        the threshold at once is not supported until the contracts provide a single
+        call for it.'
       parameters:
       - description: Proposal operation parameters
         in: body
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.createProposalRequest'
+          $ref: '#/definitions/webapp.createProposalRequest'
       produces:
       - application/json
       responses:
@@ -2179,15 +2809,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Create a multisig transaction proposal
       tags:
       - multisig-proposals
@@ -2212,7 +2842,7 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get a multisig proposal's full detail
       tags:
       - multisig-proposals
@@ -2234,7 +2864,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.approveDelegatedBeginRequest'
+          $ref: '#/definitions/webapp.approveDelegatedBeginRequest'
       produces:
       - application/json
       responses:
@@ -2246,15 +2876,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin a delegated (G-address) proposal approval
       tags:
       - multisig-proposals
@@ -2275,7 +2905,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.approveDelegatedFinishRequest'
+          $ref: '#/definitions/webapp.approveDelegatedFinishRequest'
       produces:
       - application/json
       responses:
@@ -2287,15 +2917,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish a delegated (G-address) proposal approval
       tags:
       - multisig-proposals
@@ -2314,7 +2944,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.approveWebauthnRequest'
+          $ref: '#/definitions/webapp.approveWebauthnRequest'
       produces:
       - application/json
       responses:
@@ -2326,15 +2956,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Approve a proposal with a passkey signature
       tags:
       - multisig-proposals
@@ -2359,11 +2989,11 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Execute a fully-approved multisig proposal
       tags:
       - multisig-proposals
@@ -2389,14 +3019,103 @@ paths:
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Refresh a proposal's simulation and auth digest
       tags:
       - multisig-proposals
+  /api/notifications:
+    get:
+      description: Newest first. Pass the cursor from the previous page's nextCursor
+        to continue; omit for the first page.
+      parameters:
+      - description: Opaque pagination cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      - description: Page size (default and max 50)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: List the caller's activity notifications
+      tags:
+      - notifications
+  /api/notifications/{id}/read:
+    post:
+      parameters:
+      - description: Notification id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Mark one notification read
+      tags:
+      - notifications
+  /api/notifications/read-all:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Mark every notification read
+      tags:
+      - notifications
+  /api/notifications/unread-count:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Get the caller's unread notification count
+      tags:
+      - notifications
   /api/on-ramp/intent/{id}:
     get:
       description: Fetches an on-ramp intent by id, including its live MoonPay transaction
@@ -2413,15 +3132,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.onRampIntentResponse'
+            $ref: '#/definitions/webapp.onRampIntentResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get an on-ramp intent
       tags:
       - on-ramp
@@ -2442,26 +3161,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.updateOnRampIntentRequest'
+          $ref: '#/definitions/webapp.updateOnRampIntentRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.onRampIntentResponse'
+            $ref: '#/definitions/webapp.onRampIntentResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Update an on-ramp intent
       tags:
       - on-ramp
@@ -2480,11 +3199,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.onRampPoolResponse'
+            $ref: '#/definitions/webapp.onRampPoolResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get the on-ramp pool account snapshot
       tags:
       - on-ramp
@@ -2501,26 +3220,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.createOnRampSessionRequest'
+          $ref: '#/definitions/webapp.createOnRampSessionRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.onRampSessionResponse'
+            $ref: '#/definitions/webapp.onRampSessionResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "502":
           description: Bad Gateway
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Create an on-ramp session
       tags:
       - on-ramp
@@ -2538,26 +3257,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.backupPasskeyRequest'
+          $ref: '#/definitions/webapp.backupPasskeyRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.backupPasskeyResponse'
+            $ref: '#/definitions/webapp.backupPasskeyResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Record intent to add a backup passkey signer
       tags:
       - recovery
@@ -2575,22 +3294,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.createSignPayloadRequest'
+          $ref: '#/definitions/webapp.createSignPayloadRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/internal_handler_webapp.createSignPayloadResponse'
+            $ref: '#/definitions/webapp.createSignPayloadResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Store a sign payload for out-of-band signing
       tags:
       - sign-payload
@@ -2611,22 +3330,242 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler_webapp.createSignPayloadRequest'
+            $ref: '#/definitions/webapp.createSignPayloadRequest'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "410":
           description: Gone
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Consume a stored sign payload
       tags:
       - sign-payload
+  /api/smart-account/add-signer:
+    post:
+      consumes:
+      - application/json
+      description: Builds (but does not submit) an add_context_rule call giving an
+        already-attached backup credential its own dedicated Default context rule
+        (not a second signer on the existing one — see AddSigner's Go doc comment).
+        The caller must already hold a credential that's an authorized signer of the
+        account. The owner then signs with an existing passkey and submits via POST
+        /api/transaction/submit-webauthn, then confirms via POST /api/smart-account/add-signer/confirm.
+      parameters:
+      - description: Target account and the backup passkey's key data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.addSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build a transaction adding a second passkey as a signer
+      tags:
+      - smart-account
+  /api/smart-account/add-signer/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Independently re-fetches txHash from the network, verifies it settled
+        successfully and actually invoked add_context_rule with the expected arguments,
+        then persists the new dedicated context rule id and indexes the backup credential
+        in passkey_credentials so a fresh device can restore with it.
+      parameters:
+      - description: The submitted transaction's hash and the signer being confirmed
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.confirmAddSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Confirm a submitted add_context_rule call and index the new signer
+      tags:
+      - smart-account
+  /api/smart-account/allowances:
+    post:
+      consumes:
+      - application/json
+      description: Builds add_context_rule letting spenderPublicKeyHex (ed25519) transfer
+        up to limit of assetId per period (day, week or month) until durationSeconds
+        from now. Returns alreadyConfigured with ruleId when the same rule exists,
+        with expiryDiffers true when it expires more than an hour from the requested
+        durationSeconds (offer extend). Answers 409 rule_change_pending when the same
+        rule was built in the last few minutes and may still be landing.
+      parameters:
+      - description: Allowance parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.createAllowanceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build an allowance rule
+      tags:
+      - smart-account
+  /api/smart-account/allowances/{ruleId}:
+    delete:
+      consumes:
+      - application/json
+      description: Builds remove_context_rule for allowance ruleId. Only allowance
+        rules can be removed through this route.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: ruleId
+        required: true
+        type: integer
+      - description: Account and owner signer
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.revokeRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build an allowance revoke
+      tags:
+      - smart-account
+    put:
+      consumes:
+      - application/json
+      description: Builds set_spending_limit on the spending-limit policy for allowance
+        ruleId.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: ruleId
+        required: true
+        type: integer
+      - description: New limit
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.updateAllowanceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build an allowance limit change
+      tags:
+      - smart-account
+  /api/smart-account/allowances/{ruleId}/extend:
+    post:
+      consumes:
+      - application/json
+      description: Builds update_context_rule_valid_until setting allowance ruleId
+        to expire durationSeconds from now.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: ruleId
+        required: true
+        type: integer
+      - description: New lifetime
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.extendRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build an allowance expiry change
+      tags:
+      - smart-account
   /api/smart-account/balances:
     get:
       description: Fetches balances for every asset in the configured catalog. Zero
@@ -2657,11 +3596,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Get a smart account's asset balances
       tags:
       - smart-account
@@ -2691,11 +3630,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: List a smart account's context rules
       tags:
       - smart-account
@@ -2726,11 +3665,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Derive a smart account address from a delegated G-address
       tags:
       - smart-account
@@ -2741,12 +3680,12 @@ paths:
         idempotently returns) a smart account with gAddress as its Delegated signer.
         Testnet only — friendbot funding doesn't exist on mainnet.
       parameters:
-      - description: Delegated G-address
+      - description: delegated G-address
         in: body
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.deployDelegatedSmartAccountRequest'
+          $ref: '#/definitions/webapp.deployDelegatedSmartAccountRequest'
       produces:
       - application/json
       responses:
@@ -2758,12 +3697,260 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Deploy a smart account for a delegated G-address
+      tags:
+      - smart-account
+  /api/smart-account/remove-signer:
+    post:
+      consumes:
+      - application/json
+      description: Builds (but does not submit) a remove_context_rule call dropping
+        a backup signer's entire dedicated context rule. Refuses to target the account's
+        original rule, or if it would remove the caller's own only signer. The caller
+        then signs with the account's original passkey and submits via POST /api/transaction/submit-webauthn,
+        then confirms via POST /api/smart-account/remove-signer/confirm.
+      parameters:
+      - description: Target account and the signer credential to remove
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.removeSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build a transaction removing a signer
+      tags:
+      - smart-account
+  /api/smart-account/remove-signer/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Independently re-fetches txHash, verifies it settled successfully
+        and actually invoked remove_context_rule with the expected arguments, then
+        deletes the credential's account_signers and passkey_credentials rows.
+      parameters:
+      - description: The submitted transaction's hash and the signer being removed
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.confirmRemoveSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Confirm a submitted remove_context_rule call and drop the signer's
+        index
+      tags:
+      - smart-account
+  /api/smart-account/rules:
+    get:
+      description: Returns the account's live context rules from the rule index (indexing
+        it first if needed), each with purpose, scope, signers, expiry and its policies'
+        current settings read from chain.
+      parameters:
+      - description: Smart account C-address
+        in: query
+        name: smartAccountAddress
+        required: true
+        type: string
+      - description: Network (defaults to this deployment's)
+        in: query
+        name: network
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: List a smart account's context rules
+      tags:
+      - smart-account
+  /api/smart-account/rules/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Re-fetches txHash, checks it settled successfully and was a rule
+        or policy change on smartAccountAddress, then re-reads the account's rules
+        from chain into the index. Safe to retry; rule_index_failed means the change
+        landed and only the retry is needed.
+      parameters:
+      - description: Account and transaction hash
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.confirmRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Confirm a submitted context-rule change
+      tags:
+      - smart-account
+  /api/smart-account/sessions:
+    post:
+      consumes:
+      - application/json
+      description: Builds add_context_rule giving sessionPublicKeyHex (ed25519) permission
+        to call only allowedFns on targetContract until durationSeconds from now.
+        The owner signs and submits it, then calls /api/smart-account/rules/confirm.
+      parameters:
+      - description: Session parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.createSessionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build a session key rule
+      tags:
+      - smart-account
+  /api/smart-account/sessions/{ruleId}:
+    delete:
+      consumes:
+      - application/json
+      description: Builds remove_context_rule for session ruleId. Only session rules
+        can be removed through this route.
+      parameters:
+      - description: Session rule id
+        in: path
+        name: ruleId
+        required: true
+        type: integer
+      - description: Account and owner signer
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.revokeRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build a session revoke
+      tags:
+      - smart-account
+  /api/smart-account/sessions/{ruleId}/extend:
+    post:
+      consumes:
+      - application/json
+      description: Builds update_context_rule_valid_until setting session ruleId to
+        expire durationSeconds from now.
+      parameters:
+      - description: Session rule id
+        in: path
+        name: ruleId
+        required: true
+        type: integer
+      - description: New lifetime
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/webapp.extendRuleRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/webapp.webappErrorResponse'
+      summary: Build a session expiry change
       tags:
       - smart-account
   /api/smart-account/setup-send-rules:
@@ -2779,7 +3966,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.setupSendRulesRequest'
+          $ref: '#/definitions/webapp.setupSendRulesRequest'
       produces:
       - application/json
       responses:
@@ -2791,7 +3978,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Build a one-time context-rule setup transaction for sending an asset
       tags:
       - smart-account
@@ -2807,7 +3994,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.setupSwapRulesRequest'
+          $ref: '#/definitions/webapp.setupSwapRulesRequest'
       produces:
       - application/json
       responses:
@@ -2819,7 +4006,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Add a signer to the smart account's default context rule for swaps
       tags:
       - smart-account
@@ -2855,11 +4042,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Derive a smart account address from WebAuthn key material
       tags:
       - smart-account
@@ -2875,7 +4062,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.deploySmartAccountRequest'
+          $ref: '#/definitions/webapp.deploySmartAccountRequest'
       produces:
       - application/json
       responses:
@@ -2887,11 +4074,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Deploy a smart account from WebAuthn key material
       tags:
       - smart-account
@@ -2908,7 +4095,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.buildCounterRequest'
+          $ref: '#/definitions/webapp.buildCounterRequest'
       produces:
       - application/json
       responses:
@@ -2920,7 +4107,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Build a demo counter-increment transaction
       tags:
       - transaction
@@ -2936,7 +4123,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.buildDelegatedCounterRequest'
+          $ref: '#/definitions/webapp.buildDelegatedCounterRequest'
       produces:
       - application/json
       responses:
@@ -2948,7 +4135,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Build a demo counter-increment transaction for a delegated G-address
         signer
       tags:
@@ -2966,7 +4153,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.buildSendRequest'
+          $ref: '#/definitions/webapp.buildSendRequest'
       produces:
       - application/json
       responses:
@@ -2978,11 +4165,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Build a send transaction
       tags:
       - transaction
@@ -2999,7 +4186,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.buildSwapRequest'
+          $ref: '#/definitions/webapp.buildSwapRequest'
       produces:
       - application/json
       responses:
@@ -3011,11 +4198,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Build an Aquarius router swap transaction
       tags:
       - transaction
@@ -3032,7 +4219,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.prepareSignRequest'
+          $ref: '#/definitions/webapp.prepareSignRequest'
       produces:
       - application/json
       responses:
@@ -3044,7 +4231,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Prepare a client-built transaction for review and signing
       tags:
       - transaction
@@ -3060,22 +4247,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.relayRequest'
+          $ref: '#/definitions/handler.relayRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.relayResponse'
+            $ref: '#/definitions/handler.relayResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "502":
           description: Bad Gateway
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Submit and confirm a Soroban transaction
       tags:
       - transaction
@@ -3091,26 +4278,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.simulateRequest'
+          $ref: '#/definitions/handler.simulateRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.simulateDataResponse'
+            $ref: '#/definitions/handler.simulateDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "422":
           description: Simulation returned an error from the RPC
           schema:
-            $ref: '#/definitions/internal_handler.simulateDataResponse'
+            $ref: '#/definitions/handler.simulateDataResponse'
         "502":
           description: Bad Gateway
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Simulate Soroban transaction
       tags:
       - transaction
@@ -3119,15 +4306,15 @@ paths:
       consumes:
       - application/json
       description: Attaches a native G-address signature (an external wallet or a
-        locally-held mnemonic key) to the built transaction's smart-account and delegated auth
-        entries and submits it to the network.
+        locally-held mnemonic key) to the built transaction's smart-account and delegated
+        auth entries and submits it to the network.
       parameters:
       - description: Signed transaction and auth entries
         in: body
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.submitDelegatedRequest'
+          $ref: '#/definitions/webapp.submitDelegatedRequest'
       produces:
       - application/json
       responses:
@@ -3139,7 +4326,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Submit a delegated-signed transaction
       tags:
       - transaction
@@ -3155,7 +4342,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.submitWebAuthnRequest'
+          $ref: '#/definitions/webapp.submitWebAuthnRequest'
       produces:
       - application/json
       responses:
@@ -3167,7 +4354,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Submit a WebAuthn-signed transaction
       tags:
       - transaction
@@ -3182,7 +4369,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -3194,11 +4381,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin a WebAuthn authentication ceremony
       tags:
       - webauthn
@@ -3214,7 +4401,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishAuthenticationRequest'
+          $ref: '#/definitions/webapp.finishAuthenticationRequest'
       produces:
       - application/json
       responses:
@@ -3226,7 +4413,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish a WebAuthn authentication ceremony
       tags:
       - webauthn
@@ -3243,7 +4430,7 @@ paths:
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: List the session user's WebAuthn credentials
       tags:
       - webauthn
@@ -3259,7 +4446,7 @@ paths:
         in: body
         name: body
         schema:
-          $ref: '#/definitions/internal_handler_webapp.beginCeremonyRequest'
+          $ref: '#/definitions/webapp.beginCeremonyRequest'
       produces:
       - application/json
       responses:
@@ -3271,11 +4458,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Begin a WebAuthn registration ceremony
       tags:
       - webauthn
@@ -3293,7 +4480,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler_webapp.finishRegistrationRequest'
+          $ref: '#/definitions/webapp.finishRegistrationRequest'
       produces:
       - application/json
       responses:
@@ -3305,11 +4492,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler_webapp.webappErrorResponse'
+            $ref: '#/definitions/webapp.webappErrorResponse'
       summary: Finish a WebAuthn registration ceremony
       tags:
       - webauthn
@@ -3322,15 +4509,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.accountsListDataResponse'
+            $ref: '#/definitions/handler.accountsListDataResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: List the caller's registered smart accounts
@@ -3355,30 +4542,30 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.createDepositIntentRequest'
+          $ref: '#/definitions/handler.createDepositIntentRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/internal_handler.depositIntentDataResponse'
+            $ref: '#/definitions/handler.depositIntentDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Mint a funding intent for the fund-account flow
@@ -3402,27 +4589,27 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.depositStatusDataResponse'
+            $ref: '#/definitions/handler.depositStatusDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "503":
           description: Service Unavailable
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a funding intent's status
@@ -3441,26 +4628,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.registerAccountRequest'
+          $ref: '#/definitions/handler.registerAccountRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Register a smart account
@@ -3478,7 +4665,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.walletChallengeRequest'
+          $ref: '#/definitions/handler.walletChallengeRequest'
       produces:
       - application/json
       responses:
@@ -3490,11 +4677,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Request a wallet sign-in challenge
       tags:
       - auth
@@ -3509,22 +4696,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.logoutRequest'
+          $ref: '#/definitions/handler.logoutRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Logout
@@ -3542,26 +4729,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.refreshRequest'
+          $ref: '#/definitions/handler.refreshRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.tokenDataResponse'
+            $ref: '#/definitions/handler.tokenDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Rotate refresh token
       tags:
       - auth
@@ -3577,22 +4764,22 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.registerRequest'
+          $ref: '#/definitions/handler.registerRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Register / resend OTP
       tags:
       - auth
@@ -3608,7 +4795,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.walletSignInRequest'
+          $ref: '#/definitions/handler.walletSignInRequest'
       produces:
       - application/json
       responses:
@@ -3620,15 +4807,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Complete wallet sign-in
       tags:
       - auth
@@ -3644,26 +4831,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.verifyRequest'
+          $ref: '#/definitions/handler.verifyRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.tokenDataResponse'
+            $ref: '#/definitions/handler.tokenDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Verify OTP → tokens
       tags:
       - auth
@@ -3678,15 +4865,15 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.backupExistsDataResponse'
+            $ref: '#/definitions/handler.backupExistsDataResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Check backup exists
@@ -3705,26 +4892,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.storeBackupRequest'
+          $ref: '#/definitions/handler.storeBackupRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Store client-encrypted backup
@@ -3743,26 +4930,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.storeBackupRequest'
+          $ref: '#/definitions/handler.storeBackupRequest'
       produces:
       - application/json
       responses:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Store client-encrypted backup
@@ -3787,15 +4974,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: List pending cosign requests for a queue
@@ -3810,7 +4997,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.createCosignRequest'
+          $ref: '#/definitions/handler.createCosignRequest'
       produces:
       - application/json
       responses:
@@ -3822,15 +5009,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Propose a cosign request
@@ -3850,19 +5037,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Cancel a pending cosign request (idempotent)
@@ -3886,15 +5073,15 @@ paths:
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Get a cosign request with its signatures
@@ -3915,7 +5102,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.addSignatureRequest'
+          $ref: '#/definitions/handler.addSignatureRequest'
       produces:
       - application/json
       responses:
@@ -3927,19 +5114,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Attach a partial signature
@@ -3960,35 +5147,102 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.markSubmittedRequest'
+          $ref: '#/definitions/handler.markSubmittedRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Record the on-chain submission hash
       tags:
       - cosign
+  /v1/devices:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Expo push token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.registerPushDeviceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.messageDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Register a device for activity-notification push
+      tags:
+      - devices
+  /v1/devices/{token}:
+    delete:
+      parameters:
+      - description: Push token
+        in: path
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.messageDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove a registered device (logout hygiene)
+      tags:
+      - devices
   /v1/history:
     get:
       description: Returns the transaction history for the given Stellar account.
@@ -4021,19 +5275,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.historyDataResponse'
+            $ref: '#/definitions/handler.historyDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Transaction history
@@ -4058,15 +5312,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: List wallets announced for a member blind id
@@ -4081,7 +5335,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.announceMembershipRequest'
+          $ref: '#/definitions/handler.announceMembershipRequest'
       produces:
       - application/json
       responses:
@@ -4093,20 +5347,192 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Announce shared-wallet membership for a set of member blind ids
       tags:
       - memberships
+  /v1/notifications:
+    get:
+      description: Newest first. Pass the cursor from the previous page's next_cursor
+        to continue; omit for the first page.
+      parameters:
+      - description: Opaque pagination cursor from a previous page
+        in: query
+        name: cursor
+        type: string
+      - description: Page size (default and max 50)
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List the caller's activity notifications
+      tags:
+      - notifications
+  /v1/notifications/{id}/read:
+    post:
+      parameters:
+      - description: Notification id
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.messageDataResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Mark one notification read
+      tags:
+      - notifications
+  /v1/notifications/read-all:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.messageDataResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Mark every notification read
+      tags:
+      - notifications
+  /v1/notifications/unread-count:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the caller's unread notification count
+      tags:
+      - notifications
+  /v1/passkey-credentials/challenge:
+    post:
+      description: |-
+        Issues a single-use nonce, not bound to any credential — the caller runs a
+        WebAuthn "get" ceremony with no allowCredentials and finds out which credential
+        answered from the result. Sign the nonce with it and pass the assertion to
+        POST /v1/passkey-credentials/lookup.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      summary: Get a nonce to prove possession of a passkey for recovery lookup
+      tags:
+      - passkey-credentials
+  /v1/passkey-credentials/lookup:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Verifies the assertion against the credential's registered public key and
+        returns the smart account it deployed, plus the label the app showed for it.
+        The same generic error covers an unknown credential, an invalid/expired nonce,
+        and a bad signature, so the endpoint can't be used to test guessed credential IDs.
+      parameters:
+      - description: WebAuthn get() assertion
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.lookupPasskeyCredentialRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      summary: Recover a wallet's address and label from a passkey assertion
+      tags:
+      - passkey-credentials
   /v1/prices:
     get:
       description: 'Returns the current price for each requested Stellar asset, quoted
@@ -4135,11 +5561,11 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.pricesDataResponse'
+            $ref: '#/definitions/handler.pricesDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Live prices
       tags:
       - market
@@ -4148,27 +5574,28 @@ paths:
       consumes:
       - application/json
       description: Returns Mainnet USD spot prices for complete Stellar asset identities.
-        Valid unsupported assets return null. Contract identities are priced only when
-        their metadata can be verified as a deterministic Mainnet Stellar Asset Contract.
-        change_24h is null because this provider operation does not supply it.
+        Valid unsupported assets return null. Contract identities are priced only
+        when their metadata can be verified as a deterministic Mainnet Stellar Asset
+        Contract. change_24h is null because this provider operation does not supply
+        it.
       parameters:
       - description: One to 25 native, classic, or contract asset identities
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.stellarPricesLookupRequest'
+          $ref: '#/definitions/handler.stellarPricesLookupRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.stellarPricesLookupDataResponse'
+            $ref: '#/definitions/handler.stellarPricesLookupDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Identity-aware Stellar prices
       tags:
       - market
@@ -4182,26 +5609,26 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.registerPushTokenRequest'
+          $ref: '#/definitions/handler.registerPushTokenRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Replace all queue registrations for a push token
@@ -4221,19 +5648,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Remove all registrations for a push token (logout hygiene)
@@ -4250,19 +5677,19 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.blobDataResponse'
+            $ref: '#/definitions/handler.blobDataResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - RecoveryAuth: []
       summary: Fetch encrypted credential blob
@@ -4280,18 +5707,18 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.initiateRecoveryRequest'
+          $ref: '#/definitions/handler.initiateRecoveryRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.messageDataResponse'
+            $ref: '#/definitions/handler.messageDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Initiate account recovery
       tags:
       - recovery
@@ -4307,29 +5734,253 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.verifyRecoveryRequest'
+          $ref: '#/definitions/handler.verifyRecoveryRequest'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/internal_handler.recoveryTokenDataResponse'
+            $ref: '#/definitions/handler.recoveryTokenDataResponse'
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Verify recovery OTP
       tags:
       - recovery
+  /v1/smart-account/allowances:
+    post:
+      consumes:
+      - application/json
+      description: Builds add_context_rule letting spender_public_key_hex (ed25519)
+        transfer up to limit of asset_id per period (day, week or month) until duration_seconds
+        from now. Submit and confirm as for sessions. Returns already_configured with
+        expiry_differs as for sessions, and 409 RULE_CHANGE_PENDING for a duplicate
+        build in flight.
+      parameters:
+      - description: Allowance parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createAllowanceV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build an allowance rule
+      tags:
+      - smart-account
+  /v1/smart-account/allowances/{rule_id}:
+    delete:
+      consumes:
+      - application/json
+      description: Builds remove_context_rule for allowance rule_id. Only allowance
+        rules can be removed through this route.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: rule_id
+        required: true
+        type: integer
+      - description: Account and owner signer
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.revokeRuleV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build an allowance revoke
+      tags:
+      - smart-account
+    put:
+      consumes:
+      - application/json
+      description: Builds set_spending_limit on the spending-limit policy for allowance
+        rule_id. Submit and confirm as for sessions.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: rule_id
+        required: true
+        type: integer
+      - description: New limit
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.updateAllowanceV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build an allowance limit change
+      tags:
+      - smart-account
+  /v1/smart-account/allowances/{rule_id}/extend:
+    post:
+      consumes:
+      - application/json
+      description: Builds update_context_rule_valid_until setting allowance rule_id
+        to expire duration_seconds from now.
+      parameters:
+      - description: Allowance rule id
+        in: path
+        name: rule_id
+        required: true
+        type: integer
+      - description: New lifetime
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.extendRuleV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build an allowance expiry change
+      tags:
+      - smart-account
+  /v1/smart-account/backup-signer/confirm-add:
+    post:
+      consumes:
+      - application/json
+      description: Independently re-fetches tx_hash from the network, verifies it
+        settled successfully and actually invoked add_signer with the expected arguments,
+        then persists the returned signer_id and indexes the backup signer's key data
+        in passkey_credentials so a fresh device can restore with it.
+      parameters:
+      - description: Submitted transaction hash and the signer being confirmed
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.confirmAddBackupSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm a submitted backup-signer add_signer call and index it
+      tags:
+      - smart-account
+  /v1/smart-account/backup-signer/confirm-remove:
+    post:
+      consumes:
+      - application/json
+      description: Independently re-fetches tx_hash, verifies it settled successfully
+        and actually invoked remove_signer with the expected arguments, then deletes
+        the credential's passkey_credentials row.
+      parameters:
+      - description: Submitted transaction hash and the signer being removed
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.confirmRemoveBackupSignerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm a submitted backup-signer remove_signer call and drop its index
+      tags:
+      - smart-account
   /v1/smart-account/challenge:
     post:
       consumes:
@@ -4343,7 +5994,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.deployChallengeRequest'
+          $ref: '#/definitions/handler.deployChallengeRequest'
       produces:
       - application/json
       responses:
@@ -4355,11 +6006,11 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       summary: Get a nonce to prove key possession for a deploy
       tags:
       - smart-account
@@ -4376,7 +6027,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.deployEd25519Request'
+          $ref: '#/definitions/handler.deployEd25519Request'
       produces:
       - application/json
       responses:
@@ -4388,15 +6039,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Deploy a seed-wallet smart account
@@ -4416,7 +6067,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.deployGAddressRequest'
+          $ref: '#/definitions/handler.deployGAddressRequest'
       produces:
       - application/json
       responses:
@@ -4428,15 +6079,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Deploy a delegated (G-address) smart account
@@ -4456,7 +6107,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.deployMultisigRequest'
+          $ref: '#/definitions/handler.deployMultisigRequest'
       produces:
       - application/json
       responses:
@@ -4468,18 +6119,208 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Deploy a shared (multi-signer) smart account
+      tags:
+      - smart-account
+  /v1/smart-account/rules:
+    get:
+      description: Returns the account's live context rules from the rule index (indexing
+        the account first if needed), each with its purpose, scope, signers, expiry
+        and its policies' current settings read from chain.
+      parameters:
+      - description: Smart account C-address
+        in: query
+        name: smart_account_address
+        required: true
+        type: string
+      - description: Network (defaults to this deployment's)
+        in: query
+        name: network
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List a smart account's context rules
+      tags:
+      - smart-account
+  /v1/smart-account/rules/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Re-fetches tx_hash, checks it settled successfully and was a rule
+        or policy change on smart_account_address, then re-reads the account's rules
+        from chain into the index. Safe to retry; RULE_INDEX_FAILED means the change
+        landed and only the retry is needed.
+      parameters:
+      - description: Account and transaction hash
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.confirmRuleV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm a submitted context-rule change
+      tags:
+      - smart-account
+  /v1/smart-account/sessions:
+    post:
+      consumes:
+      - application/json
+      description: Builds add_context_rule giving session_public_key_hex (ed25519)
+        permission to call only allowed_fns on target_contract until duration_seconds
+        from now. The owner signs it with their admin key, submits it via /v1/transaction/submit,
+        then calls /v1/smart-account/rules/confirm. Returns already_configured with
+        the rule id when the same session exists, with expiry_differs true when that
+        rule expires more than an hour from the requested duration (offer extend).
+        Answers 409 RULE_CHANGE_PENDING when the same session was built in the last
+        few minutes and may still be landing.
+      parameters:
+      - description: Session parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createSessionV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build a session key rule
+      tags:
+      - smart-account
+  /v1/smart-account/sessions/{rule_id}:
+    delete:
+      consumes:
+      - application/json
+      description: Builds remove_context_rule for session rule_id. Only session rules
+        can be removed through this route. Submit and confirm as for sessions.
+      parameters:
+      - description: Session rule id
+        in: path
+        name: rule_id
+        required: true
+        type: integer
+      - description: Account and owner signer
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.revokeRuleV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build a session revoke
+      tags:
+      - smart-account
+  /v1/smart-account/sessions/{rule_id}/extend:
+    post:
+      consumes:
+      - application/json
+      description: Builds update_context_rule_valid_until setting session rule_id
+        to expire duration_seconds from now.
+      parameters:
+      - description: Session rule id
+        in: path
+        name: rule_id
+        required: true
+        type: integer
+      - description: New lifetime
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.extendRuleV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build a session expiry change
       tags:
       - smart-account
   /v1/smart-account/webauthn:
@@ -4495,7 +6336,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.deployWebauthnRequest'
+          $ref: '#/definitions/handler.deployWebauthnRequest'
       produces:
       - application/json
       responses:
@@ -4507,20 +6348,97 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Deploy a passkey smart account
       tags:
       - smart-account
+  /v1/transaction/build-send:
+    post:
+      consumes:
+      - application/json
+      description: 'Builds a send from a smart account wrapped in FeeForwarder.forward():
+        the wallet pays the network fee in XLM, or USDC when XLM can''t cover it.
+        Returns the auth entries to sign and the maximum fee.'
+      parameters:
+      - description: Send parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.buildSendV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build a user-paid send
+      tags:
+      - transaction
+  /v1/transaction/build-swap:
+    post:
+      consumes:
+      - application/json
+      description: Builds an Aquarius swap_chained from a smart account wrapped in
+        FeeForwarder.forward(); token-in counts toward the fee-token balance check.
+      parameters:
+      - description: Swap parameters
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.buildSwapV1Request'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Build a user-paid swap
+      tags:
+      - transaction
   /v1/transaction/bundler:
     get:
       description: |-
@@ -4543,7 +6461,7 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Get the bundler's fee-paying address
@@ -4563,7 +6481,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.submitTransactionRequest'
+          $ref: '#/definitions/handler.submitTransactionRequest'
       produces:
       - application/json
       responses:
@@ -4575,15 +6493,15 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Submit a Soroban transaction paid for by the bundler
@@ -4608,19 +6526,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "404":
           description: Not Found
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Fetch the sealed WCK bundle for a pickup key
@@ -4640,7 +6558,7 @@ paths:
         name: body
         required: true
         schema:
-          $ref: '#/definitions/internal_handler.storeWCKBundleRequest'
+          $ref: '#/definitions/handler.storeWCKBundleRequest'
       produces:
       - application/json
       responses:
@@ -4652,19 +6570,19 @@ paths:
         "400":
           description: Bad Request
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "401":
           description: Unauthorized
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "409":
           description: Conflict
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
         "500":
           description: Internal Server Error
           schema:
-            $ref: '#/definitions/internal_handler.apiErrorResponse'
+            $ref: '#/definitions/handler.apiErrorResponse'
       security:
       - BearerAuth: []
       summary: Upload a sealed WCK bundle for member pickup

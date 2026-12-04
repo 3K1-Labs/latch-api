@@ -116,6 +116,12 @@ const (
 	ErrRuleIndexFailed ErrorCode = "rule_index_failed"
 	// ErrKeyMustPayOwnFees: the transaction is authorized by a session or allowance key, which Latch does not pay for.
 	ErrKeyMustPayOwnFees ErrorCode = "key_must_pay_own_fees"
+	// ErrRulesChanged: the account's rules changed since the transaction was built; rebuild it.
+	ErrRulesChanged ErrorCode = "rules_changed"
+	// ErrRuleLimitReached: the account holds the most rules, signers or policies its contract allows.
+	ErrRuleLimitReached ErrorCode = "rule_limit_reached"
+	// ErrRuleChangePending: the same rule was just built and may still be landing; confirm it or wait.
+	ErrRuleChangePending ErrorCode = "rule_change_pending"
 	// ErrMembersNotUpdated: an executed signer or threshold change landed on
 	// chain but the member list wasn't updated to match.
 	ErrMembersNotUpdated ErrorCode = "members_not_updated"

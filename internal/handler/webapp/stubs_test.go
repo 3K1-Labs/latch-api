@@ -25,6 +25,8 @@ type stubWebauthn struct {
 
 	keyDataHex    string
 	keyDataHexErr error
+	userID        string
+	userIDErr     error
 }
 
 func (s *stubWebauthn) BeginRegistration(_ context.Context, _, _, _ string) (webapp.RegistrationOptions, error) {
@@ -41,6 +43,9 @@ func (s *stubWebauthn) FinishAuthentication(_ context.Context, _ webapp.FinishAu
 }
 func (s *stubWebauthn) GetCredentialKeyDataHex(_ context.Context, _ string) (string, error) {
 	return s.keyDataHex, s.keyDataHexErr
+}
+func (s *stubWebauthn) GetCredentialUserID(_ context.Context, _ string) (string, error) {
+	return s.userID, s.userIDErr
 }
 func (s *stubWebauthn) ListCredentials(_ context.Context, _ string) ([]webapp.CredentialSummary, error) {
 	return s.credentials, s.credentialsErr

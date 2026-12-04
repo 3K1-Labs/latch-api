@@ -74,6 +74,9 @@ type transactionRelayService interface {
 	// device pairing needs to land atomically.
 	SubmitBatchAuthEntries(ctx context.Context, txXdrB64 string, entries []xdr.SorobanAuthorizationEntry) (webapp.SubmitResult, error)
 	BundlerAddress() string
+	// IsSponsoredRuleChange reports a sponsored rule change, which the
+	// contract allowlist can't name (it invokes the user's own wallet).
+	IsSponsoredRuleChange(txXdrB64 string) bool
 }
 
 // bundlerPolicyService bounds which contracts the bundler will pay to invoke.

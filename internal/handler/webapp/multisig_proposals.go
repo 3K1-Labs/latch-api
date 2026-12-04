@@ -14,10 +14,11 @@ import (
 type MultisigProposalsHandler struct {
 	proposalSvc multisigProposalService
 	cfg         *config.Config
+	auditSvc    auditService
 }
 
-func NewMultisigProposalsHandler(proposalSvc multisigProposalService, cfg *config.Config) *MultisigProposalsHandler {
-	return &MultisigProposalsHandler{proposalSvc: proposalSvc, cfg: cfg}
+func NewMultisigProposalsHandler(proposalSvc multisigProposalService, cfg *config.Config, auditSvc auditService) *MultisigProposalsHandler {
+	return &MultisigProposalsHandler{proposalSvc: proposalSvc, cfg: cfg, auditSvc: auditSvc}
 }
 
 type createProposalRequest struct {
@@ -250,7 +251,18 @@ func (h *MultisigProposalsHandler) Execute(c *gin.Context) {
 		return
 	}
 
-	webappx.Success(c, http.StatusOK, gin.H{"hash": result.Hash, "status": result.Status})
+	if result.RuleChange != "" {
+		h.auditSvc.Log(c.Request.Context(), userID, string(webapp.RuleChangeAction(result.RuleChange, "")), c.ClientIP(), c.Request.UserAgent(), map[string]any{
+			"proposalId":     c.Param("id"),
+			"kind":           result.RuleChange,
+			"txHash":         result.Hash,
+			"status":         result.Status,
+			"membersPending": result.MembersPending,
+		})
+	}
+	// membersPending: the change is executed but the member list will be
+	// updated once it is confirmed on chain (a background reconcile).
+	webappx.Success(c, http.StatusOK, gin.H{"hash": result.Hash, "status": result.Status, "executed": true, "membersPending": result.MembersPending})
 }
 
 type approveWebauthnRequest struct {

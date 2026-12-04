@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -25,28 +26,42 @@ type ruleAdminService interface {
 	RevokeRule(ctx context.Context, in webapp.RuleChangeInput) (webapp.RuleBuildResult, error)
 	ExtendRule(ctx context.Context, in webapp.RuleChangeInput) (webapp.RuleBuildResult, error)
 	ConfirmRuleChange(ctx context.Context, account, txHash string) (webapp.ConfirmRuleResult, error)
+	RequireKnownAccount(ctx context.Context, account string) error
+}
+
+// credentialKeyReader is *webapp.WebAuthnService: the keyDataHex a passkey
+// credential signs with, and the user who registered it.
+type credentialKeyReader interface {
+	GetCredentialKeyDataHex(ctx context.Context, credentialID string) (string, error)
+	GetCredentialUserID(ctx context.Context, credentialID string) (string, error)
 }
 
 // ContextRulesAdminHandler serves the web extension's session, allowance
 // and rule-list routes under /api/smart-account. Each build returns a
 // transaction for the owner to sign; the extension submits it through
 // /api/transaction/submit-webauthn or submit-delegated (Latch sponsors the
-// fee) and then calls /api/smart-account/rules/confirm.
+// fee) and then calls /api/smart-account/rules/confirm. Returns alreadyConfigured with ruleId when the same rule exists, with expiryDiffers true when it expires more than an hour from the requested durationSeconds (offer extend). Answers 409 rule_change_pending when the same rule was built in the last few minutes and may still be landing.
 type ContextRulesAdminHandler struct {
-	svc      ruleAdminService
-	cfg      *config.Config
-	auditSvc auditService
+	svc              ruleAdminService
+	cfg              *config.Config
+	auditSvc         auditService
+	sessionSvc       sessionService
+	accountSignerSvc accountSignerService
+	credentials      credentialKeyReader
 }
 
-func NewContextRulesAdminHandler(svc ruleAdminService, cfg *config.Config, auditSvc auditService) *ContextRulesAdminHandler {
-	return &ContextRulesAdminHandler{svc: svc, cfg: cfg, auditSvc: auditSvc}
+func NewContextRulesAdminHandler(svc ruleAdminService, cfg *config.Config, auditSvc auditService, sessionSvc sessionService, accountSignerSvc accountSignerService, credentials credentialKeyReader) *ContextRulesAdminHandler {
+	return &ContextRulesAdminHandler{svc: svc, cfg: cfg, auditSvc: auditSvc, sessionSvc: sessionSvc, accountSignerSvc: accountSignerSvc, credentials: credentials}
 }
 
+// adminSignerRequest is the owner key that signs a change, and the passkey
+// the caller proved in this session (required when signerType is passkey).
 type adminSignerRequest struct {
-	SignerType   string `json:"signerType" binding:"required"`
-	KeyDataHex   string `json:"keyDataHex,omitempty"`
-	PublicKeyHex string `json:"publicKeyHex,omitempty"`
-	GAddress     string `json:"gAddress,omitempty"`
+	SignerType         string `json:"signerType" binding:"required"`
+	KeyDataHex         string `json:"keyDataHex,omitempty"`
+	PublicKeyHex       string `json:"publicKeyHex,omitempty"`
+	GAddress           string `json:"gAddress,omitempty"`
+	CallerCredentialID string `json:"callerCredentialId,omitempty"`
 }
 
 func (a adminSignerRequest) signer() webapp.AdminSigner {
@@ -98,6 +113,63 @@ type confirmRuleRequest struct {
 	Network             string `json:"network,omitempty"`
 	SmartAccountAddress string `json:"smartAccountAddress" binding:"required"`
 	TxHash              string `json:"txHash" binding:"required"`
+	CallerCredentialID  string `json:"callerCredentialId,omitempty"`
+}
+
+// authorizeCaller writes the error response and returns false unless the
+// caller may manage account's rules:
+//   - a passkey caller (callerCredentialId given, or the change is signed with
+//     a passkey) must have proved that credential in this session, it must
+//     sign this account, and when it signs the change it must be the key the
+//     request names;
+//   - any other caller, a delegated G-key with no session proof on web yet,
+//     only needs the account to be one latch-api serves. Its builds stay safe:
+//     only that key can sign them.
+func (h *ContextRulesAdminHandler) authorizeCaller(c *gin.Context, account, callerCredentialID string, signer *adminSignerRequest) bool {
+	ctx := c.Request.Context()
+	passkeySigner := signer != nil && signer.SignerType == "passkey"
+	if callerCredentialID == "" && !passkeySigner {
+		if err := h.svc.RequireKnownAccount(ctx, account); err != nil {
+			failRuleAdmin(c, "check known account", account, err)
+			return false
+		}
+		return true
+	}
+	if !requireProvedSigner(c, h.sessionSvc, h.accountSignerSvc, callerCredentialID, account) {
+		return false
+	}
+	if !passkeySigner {
+		return true
+	}
+	keyDataHex, err := h.credentials.GetCredentialKeyDataHex(ctx, callerCredentialID)
+	if err != nil {
+		slog.Error("read proved credential key", "smartAccountAddress", account, "err", err)
+		webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "internal error")
+		return false
+	}
+	if !strings.EqualFold(strings.TrimPrefix(keyDataHex, "0x"), strings.TrimPrefix(signer.KeyDataHex, "0x")) {
+		webappx.Fail(c, http.StatusForbidden, webappx.ErrNotASigner, "the passkey proved in this session is not the key that signs this change")
+		return false
+	}
+	return true
+}
+
+// auditUserID is who a confirmed change is recorded against: the session's
+// user, else the user who registered the passkey proved in this session. A
+// delegated caller has neither, and the account is recorded as the subject.
+func (h *ContextRulesAdminHandler) auditUserID(c *gin.Context, callerCredentialID string) string {
+	if userID := middleware.SessionUserIDFromContext(c.Request.Context()); userID != "" {
+		return userID
+	}
+	if callerCredentialID == "" {
+		return ""
+	}
+	userID, err := h.credentials.GetCredentialUserID(c.Request.Context(), callerCredentialID)
+	if err != nil {
+		slog.Error("read proved credential's user for audit", "err", err)
+		return ""
+	}
+	return userID
 }
 
 func bindRuleRequest(c *gin.Context, req any, network func() string) bool {
@@ -137,7 +209,7 @@ func (h *ContextRulesAdminHandler) catalog(c *gin.Context) ([]webapp.CatalogAsse
 
 func ruleBuildResponse(r webapp.RuleBuildResult) gin.H {
 	if r.AlreadyConfigured {
-		return gin.H{"alreadyConfigured": true, "ruleId": r.RuleID, "ruleValidUntil": r.RuleValidUntil}
+		return gin.H{"alreadyConfigured": true, "ruleId": r.RuleID, "ruleValidUntil": r.RuleValidUntil, "expiryDiffers": r.ExpiryDiffers}
 	}
 	b := r.BuildAuthTransactionResult
 	return gin.H{
@@ -183,8 +255,12 @@ func failRuleAdmin(c *gin.Context, op, account string, err error) {
 		status, code, msg = http.StatusBadRequest, webappx.ErrRuleExpiryInvalid, err.Error()
 	case errors.Is(err, webapp.ErrRuleExists):
 		status, code, msg = http.StatusConflict, webappx.ErrRuleExists, err.Error()
+	case errors.Is(err, webapp.ErrRuleChangePending):
+		status, code, msg = http.StatusConflict, webappx.ErrRuleChangePending, webapp.ErrRuleChangePending.Error()
 	case errors.Is(err, webapp.ErrRuleIndexFailed):
 		status, code, msg = http.StatusInternalServerError, webappx.ErrRuleIndexFailed, webapp.ErrRuleIndexFailed.Error()
+	case errors.Is(err, webapp.ErrUnknownAccount):
+		status, code, msg = http.StatusNotFound, webappx.ErrUnknownAccount, "unknown smart account"
 	}
 	if status >= http.StatusInternalServerError {
 		slog.Error(op, "smartAccountAddress", account, "err", err)
@@ -212,6 +288,9 @@ func (h *ContextRulesAdminHandler) ListRules(c *gin.Context) {
 	}
 	if _, err := webapp.ParseNetwork(c.Query("network")); err != nil {
 		failNetworkResolution(c, err)
+		return
+	}
+	if !h.authorizeCaller(c, account, c.Query("callerCredentialId"), nil) {
 		return
 	}
 	rules, err := h.svc.ListRules(c.Request.Context(), account)
@@ -276,6 +355,9 @@ func (h *ContextRulesAdminHandler) CreateSession(c *gin.Context) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, &req.adminSignerRequest) {
+		return
+	}
 	res, err := h.svc.CreateSession(c.Request.Context(), webapp.CreateSessionInput{
 		SmartAccountAddress: req.SmartAccountAddress,
 		Signer:              req.signer(),
@@ -293,7 +375,7 @@ func (h *ContextRulesAdminHandler) CreateSession(c *gin.Context) {
 
 // CreateAllowance godoc
 // @Summary      Build an allowance rule
-// @Description  Builds add_context_rule letting spenderPublicKeyHex (ed25519) transfer up to limit of assetId per period (day, week or month) until durationSeconds from now.
+// @Description  Builds add_context_rule letting spenderPublicKeyHex (ed25519) transfer up to limit of assetId per period (day, week or month) until durationSeconds from now. Returns alreadyConfigured with ruleId when the same rule exists, with expiryDiffers true when it expires more than an hour from the requested durationSeconds (offer extend). Answers 409 rule_change_pending when the same rule was built in the last few minutes and may still be landing.
 // @Tags         smart-account
 // @Accept       json
 // @Produce      json
@@ -306,6 +388,9 @@ func (h *ContextRulesAdminHandler) CreateSession(c *gin.Context) {
 func (h *ContextRulesAdminHandler) CreateAllowance(c *gin.Context) {
 	var req createAllowanceRequest
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
+		return
+	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, &req.adminSignerRequest) {
 		return
 	}
 	catalog, ok := h.catalog(c)
@@ -349,6 +434,9 @@ func (h *ContextRulesAdminHandler) UpdateAllowance(c *gin.Context) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, &req.adminSignerRequest) {
+		return
+	}
 	catalog, ok := h.catalog(c)
 	if !ok {
 		return
@@ -375,6 +463,9 @@ func (h *ContextRulesAdminHandler) revoke(c *gin.Context, kind webapp.RuleKind) 
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, &req.adminSignerRequest) {
+		return
+	}
 	res, err := h.svc.RevokeRule(c.Request.Context(), webapp.RuleChangeInput{
 		SmartAccountAddress: req.SmartAccountAddress, Signer: req.signer(), RuleID: id, Kind: kind,
 	})
@@ -392,6 +483,9 @@ func (h *ContextRulesAdminHandler) extend(c *gin.Context, kind webapp.RuleKind) 
 	}
 	var req extendRuleRequest
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
+		return
+	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, &req.adminSignerRequest) {
 		return
 	}
 	res, err := h.svc.ExtendRule(c.Request.Context(), webapp.RuleChangeInput{
@@ -485,17 +579,26 @@ func (h *ContextRulesAdminHandler) ConfirmRuleChange(c *gin.Context) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.authorizeCaller(c, req.SmartAccountAddress, req.CallerCredentialID, nil) {
+		return
+	}
 	res, err := h.svc.ConfirmRuleChange(c.Request.Context(), req.SmartAccountAddress, req.TxHash)
 	if err != nil {
 		failRuleAdmin(c, "confirm rule change", req.SmartAccountAddress, err)
 		return
 	}
-	userID := middleware.SessionUserIDFromContext(c.Request.Context())
-	h.auditSvc.Log(c.Request.Context(), userID, string(webapp.RuleChangeAction(res.Function)), c.ClientIP(), c.Request.UserAgent(), map[string]any{
+	meta := map[string]any{
 		"smartAccountAddress": req.SmartAccountAddress,
 		"ruleId":              res.RuleID,
 		"function":            res.Function,
+		"purpose":             res.Purpose,
 		"txHash":              req.TxHash,
-	})
+		"callerCredentialId":  req.CallerCredentialID,
+	}
+	userID := h.auditUserID(c, req.CallerCredentialID)
+	if userID == "" {
+		meta["subject"] = req.SmartAccountAddress
+	}
+	h.auditSvc.Log(c.Request.Context(), userID, string(webapp.RuleChangeAction(res.Function, res.Purpose)), c.ClientIP(), c.Request.UserAgent(), meta)
 	webappx.Success(c, http.StatusOK, gin.H{"confirmed": true, "function": res.Function, "ruleId": res.RuleID})
 }

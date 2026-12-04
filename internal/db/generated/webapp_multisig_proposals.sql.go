@@ -58,7 +58,7 @@ SELECT id, multisig_account_id, created_by_user_id,
        target_contract_id, operation_kind, operation_params_json,
        tx_xdr, auth_entries_xdr_json, smart_account_auth_entry_index,
        context_rule_id, auth_digest_hex, signature_payload_hex, valid_until_ledger,
-       status, executed_tx_hash, created_at
+       status, executed_tx_hash, created_at, members_pending, members_pending_at
 FROM webapp.multisig_proposals
 WHERE id = $1
 `
@@ -83,6 +83,8 @@ func (q *Queries) GetMultisigProposalByID(ctx context.Context, id uuid.UUID) (We
 		&i.Status,
 		&i.ExecutedTxHash,
 		&i.CreatedAt,
+		&i.MembersPending,
+		&i.MembersPendingAt,
 	)
 	return i, err
 }
@@ -207,6 +209,56 @@ func (q *Queries) ListMultisigApprovalsWithMemberForProposal(ctx context.Context
 	return items, nil
 }
 
+const listMultisigProposalsMembersPending = `-- name: ListMultisigProposalsMembersPending :many
+SELECT id, multisig_account_id, operation_kind, operation_params_json, executed_tx_hash, created_at, members_pending_at
+FROM webapp.multisig_proposals
+WHERE members_pending
+ORDER BY created_at
+LIMIT $1
+`
+
+type ListMultisigProposalsMembersPendingRow struct {
+	ID                  uuid.UUID      `json:"id"`
+	MultisigAccountID   uuid.UUID      `json:"multisig_account_id"`
+	OperationKind       string         `json:"operation_kind"`
+	OperationParamsJson string         `json:"operation_params_json"`
+	ExecutedTxHash      sql.NullString `json:"executed_tx_hash"`
+	CreatedAt           int64          `json:"created_at"`
+	MembersPendingAt    sql.NullInt64  `json:"members_pending_at"`
+}
+
+// Executed signer/threshold changes whose rows still need updating, oldest first.
+func (q *Queries) ListMultisigProposalsMembersPending(ctx context.Context, limit int32) ([]ListMultisigProposalsMembersPendingRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMultisigProposalsMembersPending, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMultisigProposalsMembersPendingRow
+	for rows.Next() {
+		var i ListMultisigProposalsMembersPendingRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MultisigAccountID,
+			&i.OperationKind,
+			&i.OperationParamsJson,
+			&i.ExecutedTxHash,
+			&i.CreatedAt,
+			&i.MembersPendingAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMultisigProposalsWithApprovalCountForAccount = `-- name: ListMultisigProposalsWithApprovalCountForAccount :many
 SELECT
   p.id, p.status, p.operation_kind, p.operation_params_json,
@@ -265,6 +317,27 @@ func (q *Queries) ListMultisigProposalsWithApprovalCountForAccount(ctx context.C
 		return nil, err
 	}
 	return items, nil
+}
+
+const setMultisigProposalMembersPending = `-- name: SetMultisigProposalMembersPending :exec
+UPDATE webapp.multisig_proposals
+SET members_pending = $2,
+    members_pending_at = CASE WHEN $2::BOOLEAN
+      THEN COALESCE(members_pending_at, (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT)
+      ELSE NULL END
+WHERE id = $1
+`
+
+type SetMultisigProposalMembersPendingParams struct {
+	ID             uuid.UUID `json:"id"`
+	MembersPending bool      `json:"members_pending"`
+}
+
+// Flagging stamps members_pending_at once (a re-flag keeps the first stamp);
+// clearing resets it.
+func (q *Queries) SetMultisigProposalMembersPending(ctx context.Context, arg SetMultisigProposalMembersPendingParams) error {
+	_, err := q.db.ExecContext(ctx, setMultisigProposalMembersPending, arg.ID, arg.MembersPending)
+	return err
 }
 
 const updateMultisigApprovalDelegatedFinish = `-- name: UpdateMultisigApprovalDelegatedFinish :exec

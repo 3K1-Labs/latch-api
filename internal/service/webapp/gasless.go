@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/latch/backend/internal/metrics"
 	"github.com/latch/backend/internal/service"
 	"github.com/stellar/go-stellar-sdk/txnbuild"
 	"github.com/stellar/go-stellar-sdk/xdr"
@@ -71,6 +72,44 @@ func (s *TransactionService) sponsoredCall(fn xdr.HostFunction) (string, bool) {
 		return "", false
 	}
 	return wallet, true
+}
+
+// ErrSponsoredWalletMismatch is returned when a sponsored call names one
+// wallet but is authorized for another: Latch only pays for a wallet's own
+// rule changes.
+var ErrSponsoredWalletMismatch = errors.New("the sponsored call names a different smart account than the one authorizing it")
+
+// checkSponsoredWallet ties a sponsored call to the account authorizing it:
+// the wallet the call names (the contract itself, or a policy setter's
+// smart_account argument) must be the account in its auth entries. With no
+// account entry there is nothing to compare; enforce-mode simulation has
+// already refused a call that needed one.
+func checkSponsoredWallet(wallet string, entries []xdr.SorobanAuthorizationEntry) error {
+	if account := authEntriesAccount(entries); account != "" && account != wallet {
+		return fmt.Errorf("%w: call names %s, auth is for %s", ErrSponsoredWalletMismatch, wallet, account)
+	}
+	return nil
+}
+
+// IsSponsoredRuleChange reports whether txXdrB64 is a single sponsored rule
+// change: an admin call on a wallet's own contract, or a registered policy's
+// setter naming a wallet. Neither contract can be listed in the mobile
+// relay's static allowlist (every wallet is its own contract), so the relay
+// lets these through; submit still re-simulates and checks their auth.
+func (s *TransactionService) IsSponsoredRuleChange(txXdrB64 string) bool {
+	var env xdr.TransactionEnvelope
+	if err := xdr.SafeUnmarshalBase64(txXdrB64, &env); err != nil {
+		return false
+	}
+	if env.V1 == nil || len(env.V1.Tx.Operations) != 1 {
+		return false
+	}
+	op := env.V1.Tx.Operations[0]
+	if op.Body.Type != xdr.OperationTypeInvokeHostFunction || op.Body.InvokeHostFunctionOp == nil {
+		return false
+	}
+	_, ok := s.sponsoredCall(op.Body.InvokeHostFunctionOp.HostFunction)
+	return ok
 }
 
 // ErrKeyMustPayOwnFees is returned when a submission is authorized by a
@@ -165,6 +204,11 @@ func gaslessRequestID(fn xdr.HostFunction, entries []xdr.SorobanAuthorizationEnt
 // submitSponsored hands fn, with its signed auth entries, to the gasless
 // service in sponsored mode on behalf of wallet.
 func submitSponsored(ctx context.Context, gasless gaslessSubmitter, wallet string, fn xdr.HostFunction, entries []xdr.SorobanAuthorizationEntry) (SubmitResult, error) {
+	function := "unknown"
+	if fn.InvokeContract != nil {
+		function = string(fn.InvokeContract.FunctionName)
+	}
+	metrics.SponsoredAdminCallsTotal.WithLabelValues(function).Inc()
 	return submitGasless(ctx, gasless, service.GaslessModeSponsored, wallet, fn, entries)
 }
 

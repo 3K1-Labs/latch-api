@@ -146,7 +146,9 @@ func TestContextRuleIDsPerContextAndEmbed(t *testing.T) {
 		invocation(t, fwdXLMSAC, "approve"),
 		invocation(t, fwdXLMSAC, "transfer"),
 	))
-	ids, err := contextRuleIDsPerContext(entry, func(contract string) (uint32, error) {
+	var fns []string
+	ids, err := contextRuleIDsPerContext(entry, func(contract, fn string) (uint32, error) {
+		fns = append(fns, fn)
 		if contract == testFeeForwarder {
 			return 0, nil
 		}
@@ -154,6 +156,7 @@ func TestContextRuleIDsPerContextAndEmbed(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []uint32{0, 1, 1}, ids, "one id per context, pre-order")
+	assert.Equal(t, []string{"forward", "approve", "transfer"}, fns, "each context's function is passed")
 
 	embedContextRuleIDs(&entry, ids)
 	got, err := resolveContextRuleIDs(entry, uint32Ptr(7))
@@ -187,14 +190,11 @@ func TestBuildSend_WrapsInForward(t *testing.T) {
 			}, nil
 		},
 	})
-	// Asset: Default rule 0. FeeForwarder: discovered → the same Default rule
-	// (count, rule; then RuleAtID).
+	// Each of transfer, forward and approve selects the same Default rule 0
+	// (count, rule each); the second transfer reuses the first.
 	verifier := testContractAddress(t)
-	rules := newContextRulesService(t,
-		scU32(1), buildTestRuleScVal("default", true, "", externalSignerScVal(t, verifier, []byte{0xaa})),
-		scU32(1), buildTestRuleScVal("default", true, "", externalSignerScVal(t, verifier, []byte{0xaa})),
-		buildTestRuleScVal("default", true, "", externalSignerScVal(t, verifier, []byte{0xaa})),
-	)
+	owner := buildTestRuleScVal("default", true, "", externalSignerScVal(t, verifier, []byte{0xaa}))
+	rules := newContextRulesService(t, scU32(1), owner, scU32(1), owner, scU32(1), owner)
 	svc := newForwardService(t, &fakeGasless{}, rpc, rules)
 	svc.webauthnVerifierAddress = verifier
 
@@ -226,11 +226,11 @@ func TestBuildSend_SignerWithoutFeeRuleIsRefused(t *testing.T) {
 		},
 	})
 	// Only a CallContract(XLM) rule: nothing covers the FeeForwarder.
-	rules := newContextRulesService(t,
-		scU32(1), buildTestRuleScVal("xlm", false, fwdXLMSAC),
-		scU32(1), buildTestRuleScVal("xlm", false, fwdXLMSAC),
-	)
+	verifier := testContractAddress(t)
+	xlm := buildTestRuleScVal("xlm", false, fwdXLMSAC, externalSignerScVal(t, verifier, []byte{0xbb}))
+	rules := newContextRulesService(t, scU32(1), xlm, scU32(1), xlm)
 	svc := newForwardService(t, &fakeGasless{}, rpc, rules)
+	svc.ed25519VerifierAddress = verifier
 
 	_, err = svc.BuildSend(context.Background(), BuildSendInput{
 		SmartAccountAddress: wallet, SignerType: "ed25519", AssetID: "XLM", Recipient: keypair.MustRandom().Address(), Amount: "1",

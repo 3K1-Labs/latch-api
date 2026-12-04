@@ -174,9 +174,12 @@ type MultisigProposalService struct {
 	// registry locates the threshold policy for signer and threshold
 	// changes; without one those proposal kinds are unavailable.
 	registry *PolicyRegistry
+	// indexer re-reads the account's rules after a signer or threshold
+	// change lands. nil skips that.
+	indexer accountIndexer
 }
 
-func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, balances *BalancesService, txSvc transactionSubmitter, q *db.Queries, rpcURL, networkPassphrase, webauthnVerifierAddress string, registry *PolicyRegistry) *MultisigProposalService {
+func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, balances *BalancesService, txSvc transactionSubmitter, q *db.Queries, rpcURL, networkPassphrase, webauthnVerifierAddress string, registry *PolicyRegistry, indexer accountIndexer) *MultisigProposalService {
 	if registry == nil {
 		registry = &PolicyRegistry{}
 	}
@@ -191,6 +194,7 @@ func NewMultisigProposalService(soroban sorobanRPC, bundler *BundlerService, con
 		networkPassphrase:       networkPassphrase,
 		webauthnVerifierAddress: webauthnVerifierAddress,
 		registry:                registry,
+		indexer:                 indexer,
 	}
 }
 
@@ -455,6 +459,9 @@ type builtProposalArtifacts struct {
 // members each run their own 2-step approval instead).
 func (s *MultisigProposalService) simulateAndExtract(ctx context.Context, smartAccountAddress string, op proposalOperation) (builtProposalArtifacts, ContextRuleDiscovery, error) {
 	contextRuleID, discovery, err := s.contextRules.DiscoverContextRule(ctx, smartAccountAddress, op.TargetContractID)
+	if errors.Is(err, ErrNoUsableRule) {
+		return builtProposalArtifacts{}, "", fmt.Errorf("%w: no usable rule covers %s", ErrMultisigNoContextRule, op.TargetContractID)
+	}
 	if err != nil {
 		return builtProposalArtifacts{}, "", fmt.Errorf("discover context rule: %w", err)
 	}
@@ -1047,9 +1054,9 @@ func (s *MultisigProposalService) ExecuteProposal(ctx context.Context, userID, p
 	}); err != nil {
 		return SubmitResult{}, fmt.Errorf("persist execution result: %w", err)
 	}
-	if err := s.settleRuleChange(ctx, account, proposal, result); err != nil {
-		return result, fmt.Errorf("%w: %w", ErrMultisigMembersNotUpdated, err)
+	result.MembersPending = !s.settleRuleChange(ctx, account, proposal, result)
+	if isMultisigRuleChange(proposal.OperationKind) {
+		result.RuleChange = proposal.OperationKind
 	}
-
 	return result, nil
 }

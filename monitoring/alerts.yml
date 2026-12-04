@@ -1,0 +1,30 @@
+groups:
+  - name: context-rules
+    rules:
+      # Rules changing under built transactions (contract errors 3002 and
+      # 3016): clients are rebuilding, or an index is stale.
+      - alert: ContextRulesChangedSpike
+        expr: sum(increase(context_rule_contract_errors_total{code=~"3002|3016"}[10m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many transactions refused because the account's rules changed after build"
+
+      # The rule-event sync hasn't completed a sweep in 10 minutes. Changes
+      # made outside latch-api aren't reaching the rule index.
+      - alert: ContextRuleSyncStuck
+        expr: time() - context_rule_sync_last_success_timestamp_seconds > 600
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Context rule event sync has not completed a sweep in 10 minutes"
+
+      # A rule scan hit its id cap: that account's rules are only partly seen.
+      - alert: ContextRuleScanCapHit
+        expr: increase(context_rule_scan_cap_hits_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A context rule scan reached its rule-id cap; some rules were not read"

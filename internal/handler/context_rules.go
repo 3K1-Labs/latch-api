@@ -27,6 +27,7 @@ type ruleAdminService interface {
 	RevokeRule(ctx context.Context, in webapp.RuleChangeInput) (webapp.RuleBuildResult, error)
 	ExtendRule(ctx context.Context, in webapp.RuleChangeInput) (webapp.RuleBuildResult, error)
 	ConfirmRuleChange(ctx context.Context, account, txHash string) (webapp.ConfirmRuleResult, error)
+	RequireOwner(ctx context.Context, userID, scope, account string) error
 }
 
 // ContextRulesHandler serves /v1/smart-account/rules, /sessions and
@@ -137,11 +138,29 @@ func (h *ContextRulesHandler) catalog(c *gin.Context) ([]webapp.CatalogAsset, bo
 	return catalog, true
 }
 
+// requireOwner writes a 404 and returns false unless the caller owns account.
+// A stranger's account answers exactly like one that doesn't exist.
+func (h *ContextRulesHandler) requireOwner(c *gin.Context, account string) bool {
+	ctx := c.Request.Context()
+	err := h.svc.RequireOwner(ctx, middleware.UserIDFromContext(ctx), middleware.ScopeFromContext(ctx), account)
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, webapp.ErrNotAccountOwner):
+		slog.Warn("rule route for an account the caller doesn't own", "path", c.FullPath(), "smartAccountAddress", account)
+		httpx.Fail(c, http.StatusNotFound, httpx.ErrNotFound, "smart account not found")
+	default:
+		slog.Error("check smart account owner", "smartAccountAddress", account, "err", err)
+		httpx.Fail(c, http.StatusInternalServerError, httpx.ErrInternal, "internal error")
+	}
+	return false
+}
+
 // ruleBuildResponse is the body of every rule build: the transaction to sign
 // or, when the rule already exists as asked, just that rule.
 func ruleBuildResponse(r webapp.RuleBuildResult) gin.H {
 	if r.AlreadyConfigured {
-		return gin.H{"already_configured": true, "rule_id": r.RuleID, "rule_valid_until": r.RuleValidUntil}
+		return gin.H{"already_configured": true, "rule_id": r.RuleID, "rule_valid_until": r.RuleValidUntil, "expiry_differs": r.ExpiryDiffers}
 	}
 	b := r.BuildAuthTransactionResult
 	return gin.H{
@@ -158,6 +177,13 @@ func ruleBuildResponse(r webapp.RuleBuildResult) gin.H {
 		"auth_digest_hex":       b.AuthDigestHex,
 		"signature_payload_hex": b.SignaturePayloadHex,
 		"valid_until_ledger":    b.ValidUntilLedger,
+		// A delegated admin signs the G-address entry, not the smart
+		// account's: these say how (same fields as the web response).
+		"submit_method":                b.SubmitMethod,
+		"smart_account_auth_entry_xdr": b.SmartAccountAuthEntryXdr,
+		"g_address_preimage_xdr":       b.GAddressPreimageXdr,
+		"g_address_entry_template_xdr": b.GAddressEntryTemplateXdr,
+		"delegated_auth_g":             b.DelegatedAuthG,
 	}
 }
 
@@ -185,8 +211,12 @@ func failRuleAdmin(c *gin.Context, op, account string, err error) {
 		status, code, msg = http.StatusBadRequest, httpx.ErrRuleExpiryInvalid, err.Error()
 	case errors.Is(err, webapp.ErrRuleExists):
 		status, code, msg = http.StatusConflict, httpx.ErrRuleExists, err.Error()
+	case errors.Is(err, webapp.ErrRuleChangePending):
+		status, code, msg = http.StatusConflict, httpx.ErrRuleChangePending, webapp.ErrRuleChangePending.Error()
 	case errors.Is(err, webapp.ErrRuleIndexFailed):
 		status, code, msg = http.StatusInternalServerError, httpx.ErrRuleIndexFailed, webapp.ErrRuleIndexFailed.Error()
+	case errors.Is(err, webapp.ErrUnknownAccount):
+		status, code, msg = http.StatusNotFound, httpx.ErrNotFound, "smart account not found"
 	}
 	if status >= http.StatusInternalServerError {
 		slog.Error(op, "smartAccountAddress", account, "err", err)
@@ -214,6 +244,9 @@ func (h *ContextRulesHandler) ListRules(c *gin.Context) {
 		return
 	}
 	if _, ok := resolveRequestNetwork(c, c.Query("network")); !ok {
+		return
+	}
+	if !h.requireOwner(c, account) {
 		return
 	}
 	rules, err := h.svc.ListRules(c.Request.Context(), account)
@@ -263,7 +296,7 @@ func (h *ContextRulesHandler) ListRules(c *gin.Context) {
 
 // CreateSession godoc
 // @Summary      Build a session key rule
-// @Description  Builds add_context_rule giving session_public_key_hex (ed25519) permission to call only allowed_fns on target_contract until duration_seconds from now. The owner signs it with their admin key, submits it via /v1/transaction/submit, then calls /v1/smart-account/rules/confirm. Returns already_configured with the rule id when the same session exists.
+// @Description  Builds add_context_rule giving session_public_key_hex (ed25519) permission to call only allowed_fns on target_contract until duration_seconds from now. The owner signs it with their admin key, submits it via /v1/transaction/submit, then calls /v1/smart-account/rules/confirm. Returns already_configured with the rule id when the same session exists, with expiry_differs true when that rule expires more than an hour from the requested duration (offer extend). Answers 409 RULE_CHANGE_PENDING when the same session was built in the last few minutes and may still be landing.
 // @Tags         smart-account
 // @Accept       json
 // @Produce      json
@@ -277,6 +310,9 @@ func (h *ContextRulesHandler) ListRules(c *gin.Context) {
 func (h *ContextRulesHandler) CreateSession(c *gin.Context) {
 	var req createSessionV1Request
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
+		return
+	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
 		return
 	}
 	res, err := h.svc.CreateSession(c.Request.Context(), webapp.CreateSessionInput{
@@ -296,7 +332,7 @@ func (h *ContextRulesHandler) CreateSession(c *gin.Context) {
 
 // CreateAllowance godoc
 // @Summary      Build an allowance rule
-// @Description  Builds add_context_rule letting spender_public_key_hex (ed25519) transfer up to limit of asset_id per period (day, week or month) until duration_seconds from now. Submit and confirm as for sessions.
+// @Description  Builds add_context_rule letting spender_public_key_hex (ed25519) transfer up to limit of asset_id per period (day, week or month) until duration_seconds from now. Submit and confirm as for sessions. Returns already_configured with expiry_differs as for sessions, and 409 RULE_CHANGE_PENDING for a duplicate build in flight.
 // @Tags         smart-account
 // @Accept       json
 // @Produce      json
@@ -310,6 +346,9 @@ func (h *ContextRulesHandler) CreateSession(c *gin.Context) {
 func (h *ContextRulesHandler) CreateAllowance(c *gin.Context) {
 	var req createAllowanceV1Request
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
+		return
+	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
 		return
 	}
 	catalog, ok := h.catalog(c)
@@ -354,6 +393,9 @@ func (h *ContextRulesHandler) UpdateAllowance(c *gin.Context) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
+		return
+	}
 	catalog, ok := h.catalog(c)
 	if !ok {
 		return
@@ -380,6 +422,9 @@ func (h *ContextRulesHandler) revoke(c *gin.Context, kind webapp.RuleKind) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
+		return
+	}
 	res, err := h.svc.RevokeRule(c.Request.Context(), webapp.RuleChangeInput{
 		SmartAccountAddress: req.SmartAccountAddress, Signer: req.signer(), RuleID: id, Kind: kind,
 	})
@@ -397,6 +442,9 @@ func (h *ContextRulesHandler) extend(c *gin.Context, kind webapp.RuleKind) {
 	}
 	var req extendRuleV1Request
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
+		return
+	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
 		return
 	}
 	res, err := h.svc.ExtendRule(c.Request.Context(), webapp.RuleChangeInput{
@@ -487,16 +535,20 @@ func (h *ContextRulesHandler) ConfirmRuleChange(c *gin.Context) {
 	if !bindRuleRequest(c, &req, func() string { return req.Network }) {
 		return
 	}
+	if !h.requireOwner(c, req.SmartAccountAddress) {
+		return
+	}
 	res, err := h.svc.ConfirmRuleChange(c.Request.Context(), req.SmartAccountAddress, req.TxHash)
 	if err != nil {
 		failRuleAdmin(c, "confirm rule change", req.SmartAccountAddress, err)
 		return
 	}
 	userID := middleware.UserIDFromContext(c.Request.Context())
-	h.auditSvc.Log(c.Request.Context(), userID, string(service.RuleChangeAction(res.Function)), c.ClientIP(), c.Request.UserAgent(), map[string]any{
+	h.auditSvc.Log(c.Request.Context(), userID, string(service.RuleChangeAction(res.Function, res.Purpose)), c.ClientIP(), c.Request.UserAgent(), map[string]any{
 		"smartAccountAddress": req.SmartAccountAddress,
 		"ruleId":              res.RuleID,
 		"function":            res.Function,
+		"purpose":             res.Purpose,
 		"txHash":              req.TxHash,
 	})
 	httpx.Success(c, http.StatusOK, gin.H{"confirmed": true, "function": res.Function, "rule_id": res.RuleID})

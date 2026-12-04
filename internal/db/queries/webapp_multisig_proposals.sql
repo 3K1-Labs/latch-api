@@ -14,7 +14,7 @@ SELECT id, multisig_account_id, created_by_user_id,
        target_contract_id, operation_kind, operation_params_json,
        tx_xdr, auth_entries_xdr_json, smart_account_auth_entry_index,
        context_rule_id, auth_digest_hex, signature_payload_hex, valid_until_ledger,
-       status, executed_tx_hash, created_at
+       status, executed_tx_hash, created_at, members_pending, members_pending_at
 FROM webapp.multisig_proposals
 WHERE id = $1;
 
@@ -96,3 +96,21 @@ FROM webapp.multisig_approvals a
 JOIN webapp.multisig_members m ON m.id = a.member_id
 WHERE a.proposal_id = $1
 ORDER BY a.created_at ASC;
+
+-- name: SetMultisigProposalMembersPending :exec
+-- Flagging stamps members_pending_at once (a re-flag keeps the first stamp);
+-- clearing resets it.
+UPDATE webapp.multisig_proposals
+SET members_pending = $2,
+    members_pending_at = CASE WHEN $2::BOOLEAN
+      THEN COALESCE(members_pending_at, (EXTRACT(EPOCH FROM NOW()) * 1000)::BIGINT)
+      ELSE NULL END
+WHERE id = $1;
+
+-- name: ListMultisigProposalsMembersPending :many
+-- Executed signer/threshold changes whose rows still need updating, oldest first.
+SELECT id, multisig_account_id, operation_kind, operation_params_json, executed_tx_hash, created_at, members_pending_at
+FROM webapp.multisig_proposals
+WHERE members_pending
+ORDER BY created_at
+LIMIT $1;

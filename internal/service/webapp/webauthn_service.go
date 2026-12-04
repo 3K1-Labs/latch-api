@@ -800,3 +800,12 @@ func parseAuthenticatorData(data []byte) (*authenticatorData, error) {
 
 	return ad, nil
 }
+
+// GetCredentialUserID returns the web app user who registered credentialID.
+func (s *WebAuthnService) GetCredentialUserID(ctx context.Context, credentialID string) (string, error) {
+	cred, err := s.q.GetWebauthnCredentialByCredentialID(ctx, credentialID)
+	if err != nil {
+		return "", fmt.Errorf("get webauthn credential %s: %w", credentialID, err)
+	}
+	return cred.UserID.String(), nil
+}

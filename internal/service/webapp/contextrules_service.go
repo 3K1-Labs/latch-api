@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 
+	"github.com/latch/backend/internal/metrics"
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
 
@@ -28,10 +30,14 @@ const expiryMarginLedgers = 60
 type ContextRuleDiscovery string
 
 const (
-	ContextRuleDiscoveryMatched  ContextRuleDiscovery = "matched"
-	ContextRuleDiscoveryDefault  ContextRuleDiscovery = "default"
-	ContextRuleDiscoveryFallback ContextRuleDiscovery = "fallback"
+	ContextRuleDiscoveryMatched ContextRuleDiscovery = "matched"
+	ContextRuleDiscoveryDefault ContextRuleDiscovery = "default"
 )
+
+// ErrNoUsableRule is returned when no live rule on the account lets the
+// signer make the call. Rule selection never falls back to rule 0: a
+// signature bound to a rule that doesn't authorize it only fails on chain.
+var ErrNoUsableRule = errors.New("no context rule on this account lets this signer make this call")
 
 // ContextRuleSigner is one signer entry on a context rule.
 type ContextRuleSigner struct {
@@ -63,13 +69,25 @@ func (r ContextRuleSummary) IsExpired(currentLedger uint32) bool {
 	return r.ValidUntil != nil && *r.ValidUntil < currentLedger
 }
 
-// SignerRef identifies one signer exactly, for choosing the rule it signs
-// under. Build it with externalSignerRef or delegatedSignerRef.
+// SignerRef identifies the signer a rule is chosen for. Build it with
+// externalSignerRef or delegatedSignerRef (one exact key), verifierSignerRef
+// (an External key whose bytes aren't known, matched by verifier), or leave
+// it zero (no single signer: a multisig proposal or the demo counter).
 type SignerRef struct {
-	Kind            string // "External" | "Delegated"
-	VerifierAddress string // External
+	Kind            string // "External" | "Delegated" | "Verifier" | ""
+	VerifierAddress string // External, Verifier
 	KeyDataHex      string // External
 	GAddress        string // Delegated
+}
+
+func verifierSignerRef(verifierAddress string) SignerRef {
+	return SignerRef{Kind: "Verifier", VerifierAddress: verifierAddress}
+}
+
+// exact reports whether the ref names one key, so a rule listing it was made
+// for that key.
+func (r SignerRef) exact() bool {
+	return r.Kind == "External" || r.Kind == "Delegated"
 }
 
 func externalSignerRef(verifierAddress, keyDataHex string) SignerRef {
@@ -92,6 +110,14 @@ func (r ContextRuleSummary) hasSigner(want SignerRef) bool {
 				return true
 			}
 		}
+	case "Verifier":
+		for _, sg := range r.Signers {
+			if sg.Kind == "External" && sg.VerifierAddress == want.VerifierAddress {
+				return true
+			}
+		}
+	case "":
+		return true
 	}
 	return false
 }
@@ -108,10 +134,18 @@ var ErrSignerRuleNotFound = errors.New("this passkey is not an authorized signer
 type ContextRulesService struct {
 	soroban sorobanRPC
 	rpcURL  string
+	// registry classifies the policies on a rule, so selection can tell an
+	// owner's rule from a session or allowance key's. nil means no policy
+	// is known.
+	registry *PolicyRegistry
+	policies *PolicyReader
 }
 
-func NewContextRulesService(soroban sorobanRPC, rpcURL string) *ContextRulesService {
-	return &ContextRulesService{soroban: soroban, rpcURL: rpcURL}
+func NewContextRulesService(soroban sorobanRPC, rpcURL string, registry *PolicyRegistry) *ContextRulesService {
+	if registry == nil {
+		registry = &PolicyRegistry{}
+	}
+	return &ContextRulesService{soroban: soroban, rpcURL: rpcURL, registry: registry, policies: NewPolicyReader(soroban, rpcURL)}
 }
 
 func (s *ContextRulesService) rulesCount(ctx context.Context, smartAccountAddress string) (uint32, error) {
@@ -168,6 +202,7 @@ func (s *ContextRulesService) scanRules(ctx context.Context, smartAccountAddress
 		}
 	}
 	if found < count {
+		metrics.ContextRuleScanCapHitsTotal.Inc()
 		slog.Warn("context rule scan reached its cap before finding every live rule",
 			"smartAccountAddress", smartAccountAddress, "liveRules", count, "found", found, "scanCap", maxContextRuleScan)
 		return false, nil
@@ -201,98 +236,19 @@ func (s *ContextRulesService) selectable(ctx context.Context) func(ContextRuleSu
 	}
 }
 
-// DiscoverContextRule finds the context rule that authorizes calls to
-// targetContractID, falling back to the account's Default rule, then to
-// rule 0, mirroring lib/soroban-context-rules.ts's discoverContextRule().
-// Rules that are expired, or about to be, are never chosen.
-func (s *ContextRulesService) DiscoverContextRule(ctx context.Context, smartAccountAddress, targetContractID string) (uint32, ContextRuleDiscovery, error) {
+// SelectRule returns the rule signer should sign under to call fn on
+// contract ("" for a call that isn't contract-specific, which only a Default
+// rule covers), or ErrNoUsableRule. It never returns a rule the call can't
+// pass: the rule must be live past expiryMarginLedgers, list the signer, and
+// carry only policies that let this signer make this call (policiesAllow).
+// A CallContract(contract) rule is preferred over a Default one.
+func (s *ContextRulesService) SelectRule(ctx context.Context, smartAccountAddress string, signer SignerRef, contract, fn string) (uint32, ContextRuleDiscovery, error) {
 	usable := s.selectable(ctx)
 	var matchedID, defaultID uint32
 	matched, haveDefault := false, false
 	_, err := s.scanRules(ctx, smartAccountAddress, func(rule ContextRuleSummary) (bool, error) {
-		if !rule.IsDefault && rule.CallContractAddress != targetContractID {
-			return false, nil
-		}
-		ok, err := usable(rule)
-		if err != nil || !ok {
-			return false, err
-		}
-		if rule.CallContractAddress == targetContractID {
-			matchedID, matched = rule.ID, true
-			return true, nil
-		}
-		if !haveDefault {
-			defaultID, haveDefault = rule.ID, true
-		}
-		return false, nil
-	})
-	if err != nil {
-		return 0, "", err
-	}
-
-	switch {
-	case matched:
-		return matchedID, ContextRuleDiscoveryMatched, nil
-	case haveDefault:
-		return defaultID, ContextRuleDiscoveryDefault, nil
-	default:
-		return 0, ContextRuleDiscoveryFallback, nil
-	}
-}
-
-// DiscoverDefaultContextRule finds the account's Default-variant context
-// rule (used for setup transactions and swap paths, which always target
-// the default rule rather than a per-contract one). Rules that are expired,
-// or about to be, are never chosen.
-func (s *ContextRulesService) DiscoverDefaultContextRule(ctx context.Context, smartAccountAddress string) (uint32, ContextRuleDiscovery, error) {
-	usable := s.selectable(ctx)
-	var id uint32
-	found := false
-	_, err := s.scanRules(ctx, smartAccountAddress, func(rule ContextRuleSummary) (bool, error) {
-		if !rule.IsDefault {
-			return false, nil
-		}
-		ok, err := usable(rule)
-		if err != nil || !ok {
-			return false, err
-		}
-		id, found = rule.ID, true
-		return true, nil
-	})
-	if err != nil {
-		return 0, "", err
-	}
-	if !found {
-		return 0, ContextRuleDiscoveryFallback, nil
-	}
-	return id, ContextRuleDiscoveryDefault, nil
-}
-
-// RuleAtID fetches a single context rule by id. ok is false if no rule
-// exists at that id. Ports lib/soroban-context-rules.ts's
-// fetchContextRuleAtId()/getContextRule().
-func (s *ContextRulesService) RuleAtID(ctx context.Context, smartAccountAddress string, id uint32) (ContextRuleSummary, bool, error) {
-	return s.getRule(ctx, smartAccountAddress, id)
-}
-
-// FindRuleForSigner returns the rule signer should sign under for a call
-// to targetContractID ("" when the call is not contract-specific, e.g. a
-// swap or an arbitrary prepare-sign payload).
-//
-// Prefers a CallContract(targetContractID) rule that lists this exact
-// signer; otherwise a Default rule that lists it. Rules that are expired, or
-// about to be, are skipped. ok is false when no usable rule lists the signer
-// at all — this never falls back to the first Default rule found, since a
-// caller using this must be certain the returned rule actually authorizes
-// the signer it's about to bind a signature to (see
-// LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md).
-func (s *ContextRulesService) FindRuleForSigner(ctx context.Context, smartAccountAddress string, signer SignerRef, targetContractID string) (id uint32, discovery ContextRuleDiscovery, ok bool, err error) {
-	usable := s.selectable(ctx)
-	var matchedID, defaultID uint32
-	matched, haveDefault := false, false
-	_, err = s.scanRules(ctx, smartAccountAddress, func(rule ContextRuleSummary) (bool, error) {
-		isTarget := targetContractID != "" && rule.CallContractAddress == targetContractID
-		if !isTarget && !rule.IsDefault {
+		isTarget := contract != "" && rule.CallContractAddress == contract
+		if !isTarget && (!rule.IsDefault || haveDefault) {
 			return false, nil
 		}
 		if !rule.hasSigner(signer) {
@@ -302,27 +258,121 @@ func (s *ContextRulesService) FindRuleForSigner(ctx context.Context, smartAccoun
 		if err != nil || !live {
 			return false, err
 		}
+		allowed, err := s.policiesAllow(ctx, smartAccountAddress, rule, signer, fn)
+		if err != nil {
+			metrics.ContextRuleSelectionFailuresTotal.WithLabelValues("policy_read").Inc()
+			return false, err
+		}
+		if !allowed {
+			return false, nil
+		}
 		if isTarget {
 			matchedID, matched = rule.ID, true
 			return true, nil
 		}
-		if !haveDefault {
-			defaultID, haveDefault = rule.ID, true
-		}
-		return false, nil
+		defaultID, haveDefault = rule.ID, true
+		// With no contract to match, the first usable Default rule is the answer.
+		return contract == "", nil
 	})
+	if err != nil {
+		return 0, "", err
+	}
+	switch {
+	case matched:
+		return matchedID, ContextRuleDiscoveryMatched, nil
+	case haveDefault:
+		return defaultID, ContextRuleDiscoveryDefault, nil
+	default:
+		metrics.ContextRuleSelectionFailuresTotal.WithLabelValues("no_usable_rule").Inc()
+		return 0, "", ErrNoUsableRule
+	}
+}
+
+// policiesAllow reports whether every policy on rule lets signer call fn:
+//   - session: only for the key the rule was made for, and fn must be one of
+//     its allowed functions;
+//   - spending limit: only for that key, and only "transfer";
+//   - threshold: met by one signature (threshold 1), unless there is no single
+//     signer (a multisig proposal gathers enough signatures);
+//   - weighted threshold: never, until weighted multisig is supported;
+//   - unknown: never for a single signer. With no single signer it is
+//     allowed: on a deployment that hasn't configured THRESHOLD_POLICY_ADDRESS
+//     a multisig account's own threshold policy is unknown, and enough
+//     signatures are still required on chain.
+func (s *ContextRulesService) policiesAllow(ctx context.Context, account string, rule ContextRuleSummary, signer SignerRef, fn string) (bool, error) {
+	for _, addr := range rule.Policies {
+		switch s.registry.Kind(addr) {
+		case PolicySession:
+			if !signer.exact() {
+				return false, nil
+			}
+			fns, err := s.policies.GetAllowedFns(ctx, addr, rule.ID, account)
+			if err != nil {
+				return false, fmt.Errorf("read allowed functions of rule %d: %w", rule.ID, err)
+			}
+			if !slices.Contains(fns, fn) {
+				return false, nil
+			}
+		case PolicySpendingLimit:
+			if !signer.exact() || fn != "transfer" {
+				return false, nil
+			}
+		case PolicyThreshold:
+			if signer.Kind == "" {
+				continue
+			}
+			threshold, err := s.policies.GetThreshold(ctx, addr, rule.ID, account)
+			if err != nil {
+				return false, fmt.Errorf("read threshold of rule %d: %w", rule.ID, err)
+			}
+			if threshold > 1 {
+				return false, nil
+			}
+		case PolicyWeightedThreshold:
+			return false, nil
+		default:
+			if signer.Kind != "" {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+// DiscoverContextRule finds the rule covering calls to targetContractID when
+// no single signer is known (multisig proposals, the demo counter): the
+// contract's own rule, else a Default rule, else ErrNoUsableRule.
+func (s *ContextRulesService) DiscoverContextRule(ctx context.Context, smartAccountAddress, targetContractID string) (uint32, ContextRuleDiscovery, error) {
+	return s.SelectRule(ctx, smartAccountAddress, SignerRef{}, targetContractID, "")
+}
+
+// DiscoverDefaultContextRule finds the account's first usable Default rule,
+// or ErrNoUsableRule. Used for admin calls (setup, signer changes) and the
+// swap path, which always sign under a Default rule.
+func (s *ContextRulesService) DiscoverDefaultContextRule(ctx context.Context, smartAccountAddress string) (uint32, ContextRuleDiscovery, error) {
+	return s.SelectRule(ctx, smartAccountAddress, SignerRef{}, "", "")
+}
+
+// RuleAtID fetches a single context rule by id. ok is false if no rule
+// exists at that id. Ports lib/soroban-context-rules.ts's
+// fetchContextRuleAtId()/getContextRule().
+func (s *ContextRulesService) RuleAtID(ctx context.Context, smartAccountAddress string, id uint32) (ContextRuleSummary, bool, error) {
+	return s.getRule(ctx, smartAccountAddress, id)
+}
+
+// FindRuleForSigner is SelectRule for a call whose function isn't known, with
+// ok false instead of ErrNoUsableRule. A rule it returns always lists signer,
+// so a caller binding a signature to it can rely on that (see
+// LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md).
+func (s *ContextRulesService) FindRuleForSigner(ctx context.Context, smartAccountAddress string, signer SignerRef, targetContractID string) (id uint32, discovery ContextRuleDiscovery, ok bool, err error) {
+	id, discovery, err = s.SelectRule(ctx, smartAccountAddress, signer, targetContractID, "")
+	if errors.Is(err, ErrNoUsableRule) {
+		return 0, "", false, nil
+	}
 	if err != nil {
 		return 0, "", false, err
 	}
-
-	switch {
-	case matched:
-		return matchedID, ContextRuleDiscoveryMatched, true, nil
-	case haveDefault:
-		return defaultID, ContextRuleDiscoveryDefault, true, nil
-	default:
-		return 0, "", false, nil
-	}
+	return id, discovery, true, nil
 }
 
 // ListContextRules returns every context rule configured on the smart

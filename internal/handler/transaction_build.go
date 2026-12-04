@@ -52,10 +52,13 @@ type buildSendV1Request struct {
 	SignerType          string `json:"signer_type" binding:"required"`
 	SignerG             string `json:"signer_g,omitempty"`
 	KeyDataHex          string `json:"key_data_hex,omitempty"`
-	AssetID             string `json:"asset_id,omitempty"`
-	ContractID          string `json:"contract_id,omitempty"`
-	Recipient           string `json:"recipient" binding:"required"`
-	Amount              string `json:"amount" binding:"required"`
+	// PublicKeyHex is an ed25519 signer's public key, so the send signs under
+	// that exact key's rule.
+	PublicKeyHex string `json:"public_key_hex,omitempty"`
+	AssetID      string `json:"asset_id,omitempty"`
+	ContractID   string `json:"contract_id,omitempty"`
+	Recipient    string `json:"recipient" binding:"required"`
+	Amount       string `json:"amount" binding:"required"`
 }
 
 type buildSwapV1Request struct {
@@ -123,6 +126,7 @@ func (h *TransactionBuildHandler) BuildSend(c *gin.Context) {
 		Recipient:           req.Recipient,
 		Amount:              req.Amount,
 		KeyDataHex:          req.KeyDataHex,
+		PublicKeyHex:        req.PublicKeyHex,
 	}, catalog)
 	if err != nil {
 		failBuild(c, "build send (v1)", req.SmartAccountAddress, err)

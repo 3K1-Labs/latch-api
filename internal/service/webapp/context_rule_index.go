@@ -3,6 +3,7 @@ package webapp
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	db "github.com/latch/backend/internal/db/generated"
+	"github.com/latch/backend/internal/metrics"
 	"github.com/latch/backend/internal/service"
 	"github.com/stellar/go-stellar-sdk/xdr"
 )
@@ -60,7 +62,16 @@ type indexedPolicy struct {
 // removed in the same transaction; after a partial scan (the 64-id cap) or an
 // empty one (an RPC that couldn't read the account), nothing is marked
 // removed. It returns how many live rules were recorded.
+//
+// Deploy, confirm and the sync can index one account at once. Each read is
+// stamped with the latest ledger taken just before it, and the write is
+// dropped when the account's stored stamp is newer, so a slow read that
+// commits last never overwrites a newer one.
 func (x *ContextRuleIndexer) IndexAccount(ctx context.Context, account string) (int, error) {
+	readLedger, err := x.rules.soroban.GetLatestLedger(ctx, x.rules.rpcURL)
+	if err != nil {
+		return 0, fmt.Errorf("get latest ledger before reading %s: %w", account, err)
+	}
 	rules, complete, err := x.rules.listAllContextRules(ctx, account)
 	if err != nil {
 		return 0, fmt.Errorf("read context rules for %s: %w", account, err)
@@ -90,6 +101,16 @@ func (x *ContextRuleIndexer) IndexAccount(ctx context.Context, account string) (
 	defer func() { _ = tx.Rollback() }()
 	qtx := x.q.WithTx(tx)
 
+	indexedLedger, err := qtx.LockContextRuleAccount(ctx, account)
+	if err != nil {
+		return 0, fmt.Errorf("lock index watermark for %s: %w", account, err)
+	}
+	if indexedLedger > readLedger {
+		slog.Info("context rule index dropped a stale read",
+			"smartAccountAddress", account, "readLedger", readLedger, "indexedLedger", indexedLedger)
+		return 0, nil
+	}
+
 	if complete && len(rules) > 0 {
 		if err := qtx.MarkAccountContextRulesRemoved(ctx, account); err != nil {
 			return 0, fmt.Errorf("mark rules removed for %s: %w", account, err)
@@ -101,6 +122,16 @@ func (x *ContextRuleIndexer) IndexAccount(ctx context.Context, account string) (
 	for _, row := range rows {
 		if err := qtx.UpsertActiveContextRule(ctx, row); err != nil {
 			return 0, fmt.Errorf("upsert rule %d for %s: %w", row.RuleID.Int64, account, err)
+		}
+	}
+	// An empty read (an RPC that couldn't read the account) wrote nothing,
+	// so it must not claim the watermark: that would drop a concurrent,
+	// slightly older read that did see the rules.
+	if len(rows) > 0 {
+		if err := qtx.SetContextRuleAccountLedger(ctx, db.SetContextRuleAccountLedgerParams{
+			SmartAccountAddress: account, IndexedLedger: readLedger,
+		}); err != nil {
+			return 0, fmt.Errorf("set index watermark for %s: %w", account, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -201,8 +232,19 @@ var ruleEventNames = []string{
 	"signer_added", "signer_removed", "policy_added", "policy_removed",
 }
 
-// ruleEventPageSize bounds one getEvents call.
-const ruleEventPageSize = 1000
+// ruleEventPageSize bounds one getEvents call; ruleEventMaxPages bounds how
+// many pages one sweep reads before applying them.
+const (
+	ruleEventPageSize = 1000
+	ruleEventMaxPages = 10
+)
+
+// syncRetryBatch is how many retry-set accounts one sweep re-indexes;
+// syncRetryMaxAttempts is how many failed re-indexes drop an account from it.
+const (
+	syncRetryBatch       = 20
+	syncRetryMaxAttempts = 5
+)
 
 type ruleEventsRPC interface {
 	GetEvents(ctx context.Context, rpcURL string, params service.GetEventsParams) (*service.EventsResult, error)
@@ -216,15 +258,19 @@ type accountIndexer interface {
 // ContextRuleSync follows rule-change events on chain and re-indexes each
 // affected account latch-api knows of. It catches changes made outside
 // latch-api (another client, the CLI) as well as its own.
+//
+// One instance sweeps at a time (a Postgres advisory lock). An account that
+// fails to re-index goes to a retry set rather than holding the cursor back,
+// so one bad account can't stall the sync past the RPC's event retention.
 type ContextRuleSync struct {
 	rpc     ruleEventsRPC
 	rpcURL  string
-	q       *db.Queries
+	sqlDB   *sql.DB
 	indexer accountIndexer
 }
 
-func NewContextRuleSync(rpc ruleEventsRPC, rpcURL string, q *db.Queries, indexer accountIndexer) *ContextRuleSync {
-	return &ContextRuleSync{rpc: rpc, rpcURL: rpcURL, q: q, indexer: indexer}
+func NewContextRuleSync(rpc ruleEventsRPC, rpcURL string, sqlDB *sql.DB, indexer accountIndexer) *ContextRuleSync {
+	return &ContextRuleSync{rpc: rpc, rpcURL: rpcURL, sqlDB: sqlDB, indexer: indexer}
 }
 
 // SyncResult reports one sweep.
@@ -232,7 +278,10 @@ type SyncResult struct {
 	FromLedger int64 // first ledger read
 	ToLedger   int64 // last ledger now applied
 	Events     int
-	Reindexed  int
+	Reindexed  int  // accounts re-indexed, from events and the retry set
+	Failed     int  // accounts that failed and are in the retry set
+	Skipped    bool // another instance holds the sync lock
+	Reset      bool // event history had expired; every account was queued
 }
 
 // ruleEventFilters matches every rule event from any contract; accounts
@@ -254,87 +303,235 @@ func ruleEventFilters() ([]service.EventFilter, error) {
 	return filters, nil
 }
 
-// Run applies one page of rule events after the stored cursor. With no
-// cursor yet it starts at the latest ledger: history before that is the
-// backfill's job. The cursor only advances once every affected account has
-// been re-indexed, so a failed sweep is retried in full.
+// Run applies the rule events after the stored cursor, then works through
+// the retry set. With no cursor yet it starts at the latest ledger: history
+// before that is the backfill's job. An instance that can't take the sync
+// lock skips the sweep.
 func (s *ContextRuleSync) Run(ctx context.Context) (SyncResult, error) {
-	last, err := s.q.GetContextRuleSyncLedger(ctx)
+	conn, err := s.sqlDB.Conn(ctx)
+	if err != nil {
+		return SyncResult{}, fmt.Errorf("get sync connection: %w", err)
+	}
+	defer func() { _ = conn.Close() }()
+	q := db.New(conn)
+
+	locked, err := q.TryContextRuleSyncLock(ctx)
+	if err != nil {
+		return SyncResult{}, fmt.Errorf("take sync lock: %w", err)
+	}
+	if !locked {
+		return SyncResult{Skipped: true}, nil
+	}
+	defer func() {
+		if _, err := q.UnlockContextRuleSync(context.WithoutCancel(ctx)); err != nil {
+			// A session lock left on a pooled connection would block every
+			// later sweep: discard the connection, which releases it.
+			slog.Error("release context rule sync lock; discarding connection", "err", err)
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
+	return s.sweep(ctx, q)
+}
+
+func (s *ContextRuleSync) sweep(ctx context.Context, q *db.Queries) (SyncResult, error) {
+	last, err := q.GetContextRuleSyncLedger(ctx)
 	if errors.Is(err, sql.ErrNoRows) {
 		latest, err := s.rpc.GetLatestLedger(ctx, s.rpcURL)
 		if err != nil {
 			return SyncResult{}, fmt.Errorf("get latest ledger: %w", err)
 		}
-		if err := s.q.SetContextRuleSyncLedger(ctx, latest); err != nil {
+		if err := q.SetContextRuleSyncLedger(ctx, latest); err != nil {
 			return SyncResult{}, fmt.Errorf("start sync cursor: %w", err)
 		}
+		metrics.ContextRuleSyncLastSuccess.SetToCurrentTime()
 		return SyncResult{FromLedger: latest, ToLedger: latest}, nil
 	}
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("read sync cursor: %w", err)
 	}
 
-	filters, err := ruleEventFilters()
-	if err != nil {
-		return SyncResult{}, err
-	}
 	start := last + 1
-	res, err := s.rpc.GetEvents(ctx, s.rpcURL, service.GetEventsParams{
-		StartLedger: start,
-		Filters:     filters,
-		Pagination:  service.EventPagination{Limit: ruleEventPageSize},
-	})
+	events, latest, full, err := s.readEvents(ctx, start)
+	if isOutsideEventRetention(err) {
+		return s.resetCursor(ctx, q, start, err)
+	}
 	if err != nil {
 		return SyncResult{FromLedger: start}, fmt.Errorf("get rule events from ledger %d: %w", start, err)
 	}
-	if res.LatestLedger < last {
+	if latest < last {
 		// An RPC behind the cursor has nothing new; don't move backwards.
+		metrics.ContextRuleSyncLastSuccess.SetToCurrentTime()
 		return SyncResult{FromLedger: start, ToLedger: last}, nil
 	}
 
-	result := SyncResult{FromLedger: start, Events: len(res.Events)}
-	var errs []error
-	for _, account := range eventAccounts(res.Events) {
-		known, err := s.q.IsKnownSmartAccount(ctx, account)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("check account %s: %w", account, err))
-			continue
+	result := SyncResult{FromLedger: start, Events: len(events)}
+	done := map[string]bool{}
+	for _, account := range eventAccounts(events) {
+		done[account] = true
+		if err := s.syncAccount(ctx, q, account, &result); err != nil {
+			return result, err
 		}
-		if !known.Valid || !known.Bool {
-			continue
-		}
-		if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		result.Reindexed++
-	}
-	if len(errs) > 0 {
-		return result, fmt.Errorf("re-index after rule events: %w", errors.Join(errs...))
 	}
 
-	next := nextSyncLedger(last, res)
-	if err := s.q.SetContextRuleSyncLedger(ctx, next); err != nil {
+	next := nextSyncLedger(last, events, latest, full)
+	if err := q.SetContextRuleSyncLedger(ctx, next); err != nil {
 		return result, fmt.Errorf("advance sync cursor: %w", err)
 	}
 	result.ToLedger = next
+
+	if err := s.retryFailed(ctx, q, done, &result); err != nil {
+		return result, err
+	}
+	metrics.ContextRuleSyncReindexedTotal.Add(float64(result.Reindexed))
+	metrics.ContextRuleSyncFailuresTotal.Add(float64(result.Failed))
+	metrics.ContextRuleSyncLastSuccess.SetToCurrentTime()
 	return result, nil
 }
 
-// nextSyncLedger is the last ledger whose events are fully applied. A full
-// page may stop partway through a ledger, so the sweep resumes at that
-// ledger (re-indexing is idempotent). A ledger with more rule events than a
-// page holds can't be resumed that way; it is skipped with a warning.
-func nextSyncLedger(last int64, res *service.EventsResult) int64 {
-	if len(res.Events) < ruleEventPageSize {
-		return res.LatestLedger
+// readEvents reads rule events from start, paging by cursor until a short
+// page or ruleEventMaxPages. full reports the last page was full, so more
+// events may follow.
+func (s *ContextRuleSync) readEvents(ctx context.Context, start int64) (events []service.SorobanEvent, latest int64, full bool, err error) {
+	filters, err := ruleEventFilters()
+	if err != nil {
+		return nil, 0, false, err
 	}
-	lastEvent := res.Events[len(res.Events)-1].Ledger
+	params := service.GetEventsParams{StartLedger: start, Filters: filters, Pagination: service.EventPagination{Limit: ruleEventPageSize}}
+	for page := 0; page < ruleEventMaxPages; page++ {
+		res, err := s.rpc.GetEvents(ctx, s.rpcURL, params)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		events = append(events, res.Events...)
+		latest = res.LatestLedger
+		full = len(res.Events) >= ruleEventPageSize
+		if !full {
+			break
+		}
+		params = service.GetEventsParams{Filters: filters, Pagination: service.EventPagination{
+			Limit: ruleEventPageSize, Cursor: res.Events[len(res.Events)-1].ID,
+		}}
+	}
+	return events, latest, full, nil
+}
+
+// isOutsideEventRetention reports an RPC refusing a start ledger older than
+// the events it still holds.
+func isOutsideEventRetention(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "startledger must be between")
+}
+
+// resetCursor recovers from a cursor older than the RPC's event retention:
+// the events in between are gone, so the cursor moves to the latest ledger
+// and every known account is queued for a re-index through the retry set.
+func (s *ContextRuleSync) resetCursor(ctx context.Context, q *db.Queries, start int64, cause error) (SyncResult, error) {
+	latest, err := s.rpc.GetLatestLedger(ctx, s.rpcURL)
+	if err != nil {
+		return SyncResult{FromLedger: start}, fmt.Errorf("get latest ledger after expired history: %w", err)
+	}
+	queued, err := q.QueueKnownAccountsForSync(ctx)
+	if err != nil {
+		return SyncResult{FromLedger: start}, fmt.Errorf("queue accounts after expired history: %w", err)
+	}
+	if err := q.SetContextRuleSyncLedger(ctx, latest); err != nil {
+		return SyncResult{FromLedger: start}, fmt.Errorf("reset sync cursor: %w", err)
+	}
+	slog.Warn("context rule sync cursor was past the RPC's event retention; reset to the latest ledger and queued every known account for re-index",
+		"fromLedger", start, "toLedger", latest, "queued", queued, "cause", cause)
+	metrics.ContextRuleSyncLastSuccess.SetToCurrentTime()
+	return SyncResult{FromLedger: start, ToLedger: latest, Reset: true}, nil
+}
+
+// syncAccount re-indexes account if latch-api serves it. A failure goes to
+// the retry set; only a failure to record that is returned.
+func (s *ContextRuleSync) syncAccount(ctx context.Context, q *db.Queries, account string, result *SyncResult) error {
+	err := s.reindexKnown(ctx, q, account, result)
+	if err == nil {
+		return nil
+	}
+	result.Failed++
+	return s.recordFailure(ctx, q, account, err)
+}
+
+func (s *ContextRuleSync) reindexKnown(ctx context.Context, q *db.Queries, account string, result *SyncResult) error {
+	known, err := q.IsKnownSmartAccount(ctx, account)
+	if err != nil {
+		return fmt.Errorf("check account %s: %w", account, err)
+	}
+	if !known.Valid || !known.Bool {
+		return nil
+	}
+	if _, err := s.indexer.IndexAccount(ctx, account); err != nil {
+		return err
+	}
+	result.Reindexed++
+	return nil
+}
+
+// recordFailure counts a failed re-index in the retry set, dropping the
+// account (logged at Error) once it reaches syncRetryMaxAttempts.
+func (s *ContextRuleSync) recordFailure(ctx context.Context, q *db.Queries, account string, cause error) error {
+	msg := cause.Error()
+	if len(msg) > 500 {
+		msg = msg[:500]
+	}
+	attempts, err := q.RecordContextRuleSyncFailure(ctx, db.RecordContextRuleSyncFailureParams{SmartAccountAddress: account, LastError: msg})
+	if err != nil {
+		return fmt.Errorf("record sync failure for %s: %w", account, err)
+	}
+	if attempts < syncRetryMaxAttempts {
+		slog.Warn("context rule re-index failed; will retry", "smartAccountAddress", account, "attempts", attempts, "err", cause)
+		return nil
+	}
+	slog.Error("context rule re-index kept failing; dropped from the sync retry set (run the backfill for this account)",
+		"smartAccountAddress", account, "attempts", attempts, "err", cause)
+	if err := q.DeleteContextRuleSyncRetry(ctx, account); err != nil {
+		return fmt.Errorf("drop %s from sync retries: %w", account, err)
+	}
+	return nil
+}
+
+// retryFailed re-indexes a batch of the retry set, skipping accounts this
+// sweep already handled. A success (or an account no longer served) leaves
+// the set; a failure counts another attempt.
+func (s *ContextRuleSync) retryFailed(ctx context.Context, q *db.Queries, done map[string]bool, result *SyncResult) error {
+	accounts, err := q.ListContextRuleSyncRetries(ctx, syncRetryBatch)
+	if err != nil {
+		return fmt.Errorf("list sync retries: %w", err)
+	}
+	for _, account := range accounts {
+		if done[account] {
+			continue
+		}
+		if err := s.reindexKnown(ctx, q, account, result); err != nil {
+			result.Failed++
+			if err := s.recordFailure(ctx, q, account, err); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := q.DeleteContextRuleSyncRetry(ctx, account); err != nil {
+			return fmt.Errorf("clear sync retry for %s: %w", account, err)
+		}
+	}
+	return nil
+}
+
+// nextSyncLedger is the last ledger whose events are fully applied. When the
+// read stopped on a full page it may have stopped partway through a ledger,
+// so the next sweep resumes at that ledger (re-indexing is idempotent). Only
+// a single ledger holding more rule events than a whole sweep reads can't be
+// resumed that way; it is passed with an Error log.
+func nextSyncLedger(last int64, events []service.SorobanEvent, latest int64, full bool) int64 {
+	if !full || len(events) == 0 {
+		return latest
+	}
+	lastEvent := events[len(events)-1].Ledger
 	if lastEvent > last+1 {
 		return lastEvent - 1
 	}
-	slog.Warn("context rule sync: one ledger holds more rule events than a page; some may be skipped until the next backfill",
-		"ledger", lastEvent)
+	slog.Error("context rule sync: one ledger holds more rule events than a sweep reads; run the backfill to cover it",
+		"ledger", lastEvent, "eventsRead", len(events))
 	return lastEvent
 }
 

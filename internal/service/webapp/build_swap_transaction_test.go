@@ -343,13 +343,13 @@ func TestBuildSwap_DelegatedWithoutPasskeyOnRule(t *testing.T) {
 }
 
 // #124 review: a swap signs every call against one rule, so an account with
-// no Default rule (discovery falls back to a token-only rule 0) is refused
-// upfront rather than handed a forward() it can't authorize.
+// no Default rule is refused upfront rather than handed a forward() it can't
+// authorize. Selection never falls back to the token-only rule 0.
 func TestBuildSwap_NoDefaultRuleIsRefused(t *testing.T) {
 	smartAccountAddr := testContractAddress(t)
 	verifierAddr := testContractAddress(t)
 	tokenOnly := buildTestRuleScVal("xlm-only", false, testContractAddress(t), externalSignerScVal(t, verifierAddr, []byte{0xaa}))
-	contextRules := newContextRulesService(t, scU32(1), tokenOnly, tokenOnly)
+	contextRules := newContextRulesService(t, scU32(1), tokenOnly)
 
 	rpc := &balanceThenAuthFakeRPC{
 		t: t, balHi: 0, balLo: 1_000_000_000,
@@ -372,5 +372,5 @@ func TestBuildSwap_NoDefaultRuleIsRefused(t *testing.T) {
 		AmountInRaw:         "100",
 		AmountOutMinRaw:     "90",
 	})
-	assert.True(t, errors.Is(err, ErrFeeRuleNotFound), "err = %v", err)
+	assert.True(t, errors.Is(err, ErrNoUsableRule), "err = %v", err)
 }

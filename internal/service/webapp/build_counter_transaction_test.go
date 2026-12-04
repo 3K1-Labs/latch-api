@@ -20,7 +20,7 @@ func newTestTransactionServiceWithCounter(t *testing.T, rpc sorobanRPC, contextR
 	require.NoError(t, err)
 	verifierAddr := testContractAddress(t)
 	ed25519VerifierAddr := testContractAddress(t)
-	return NewTransactionService(rpc, bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, counterAddr, nil, nil)
+	return NewTransactionService(rpc, bundlerSvc, contextRules, "https://rpc.example.com", testPassphrase, verifierAddr, ed25519VerifierAddr, counterAddr, nil, nil, nil)
 }
 
 func TestBuildCounter_Success(t *testing.T) {
@@ -146,7 +146,7 @@ func TestBuildCounter_DiscoverContextRuleErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithCounter(t, &fakeSorobanRPC{}, contextRules, testContractAddress(t))
 
 	_, err := svc.BuildCounter(context.Background(), BuildCounterInput{SmartAccountAddress: testContractAddress(t)})
@@ -183,7 +183,7 @@ func TestBuildDelegatedCounter_DiscoverContextRuleErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithCounter(t, &fakeSorobanRPC{}, contextRules, testContractAddress(t))
 
 	_, err := svc.BuildDelegatedCounter(context.Background(), BuildDelegatedCounterInput{

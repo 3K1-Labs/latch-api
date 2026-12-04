@@ -20,6 +20,7 @@ type Querier interface {
 	CountUnreadNotificationsForWallet(ctx context.Context, walletAddress sql.NullString) (int64, error)
 	CountUnreadWebappNotifications(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteAccountSignerByCredential(ctx context.Context, arg DeleteAccountSignerByCredentialParams) error
+	DeleteContextRuleSyncRetry(ctx context.Context, smartAccountAddress string) error
 	// Retention / garbage collection. Background sweeps that bound table growth.
 	// The cosign queue is high-churn (every multisig tx creates a request with a
 	// ~23h TTL); without this it grows unbounded. wck_bundles and wallet_memberships
@@ -52,6 +53,8 @@ type Querier interface {
 	GetActiveMultisigDraftForUser(ctx context.Context, creatorUserID uuid.UUID) (WebappMultisigDraft, error)
 	GetBackupByUserID(ctx context.Context, userID uuid.UUID) (GetBackupByUserIDRow, error)
 	GetClientBlobByUserID(ctx context.Context, userID uuid.UUID) (sql.NullString, error)
+	// One indexed rule, live or removed: what confirm reports a change applied to.
+	GetContextRuleByID(ctx context.Context, arg GetContextRuleByIDParams) (WebappContextRule, error)
 	GetContextRuleSyncLedger(ctx context.Context) (int64, error)
 	GetCosignRequest(ctx context.Context, id uuid.UUID) (CosignRequest, error)
 	GetLatestWebauthnChallenge(ctx context.Context, arg GetLatestWebauthnChallengeParams) (WebappWebauthnChallenge, error)
@@ -115,6 +118,7 @@ type Querier interface {
 	ListAccountSignerCredentialIDsForAddress(ctx context.Context, smartAccountAddress string) ([]sql.NullString, error)
 	ListActiveContextRules(ctx context.Context, smartAccountAddress string) ([]WebappContextRule, error)
 	ListBackupSignerRuleIDs(ctx context.Context, smartAccountAddress string) ([]int64, error)
+	ListContextRuleSyncRetries(ctx context.Context, limit int32) ([]string, error)
 	ListCosignSignatures(ctx context.Context, requestID uuid.UUID) ([]CosignSignature, error)
 	// Every smart account latch-api knows of, for the backfill.
 	ListKnownSmartAccounts(ctx context.Context) ([]string, error)
@@ -130,6 +134,8 @@ type Querier interface {
 	ListMultisigApprovalsWithMemberForProposal(ctx context.Context, proposalID uuid.UUID) ([]ListMultisigApprovalsWithMemberForProposalRow, error)
 	ListMultisigDraftMembersForDraft(ctx context.Context, draftID uuid.UUID) ([]WebappMultisigDraftMember, error)
 	ListMultisigMembersForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]WebappMultisigMember, error)
+	// Executed signer/threshold changes whose rows still need updating, oldest first.
+	ListMultisigProposalsMembersPending(ctx context.Context, limit int32) ([]ListMultisigProposalsMembersPendingRow, error)
 	ListMultisigProposalsWithApprovalCountForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]ListMultisigProposalsWithApprovalCountForAccountRow, error)
 	// cursor is the created_at of the last row the caller already has; pass NULL
 	// for the first page. Keyset pagination, not OFFSET, so paging stays cheap as
@@ -148,6 +154,9 @@ type Querier interface {
 	// for the first page.
 	ListWebappNotificationsForUser(ctx context.Context, arg ListWebappNotificationsForUserParams) ([]ListWebappNotificationsForUserRow, error)
 	ListWebauthnCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]ListWebauthnCredentialsForUserRow, error)
+	// Takes the account's index watermark row for update (creating it at 0 the
+	// first time) and returns the ledger its index was last read at.
+	LockContextRuleAccount(ctx context.Context, smartAccountAddress string) (int64, error)
 	// First half of a re-index, run in the same transaction as the upserts of
 	// the rules still live on chain (which set them back to active). Rule ids
 	// are never reused, so a rule left removed never comes back.
@@ -160,6 +169,10 @@ type Querier interface {
 	MarkNotificationReadForWallet(ctx context.Context, arg MarkNotificationReadForWalletParams) (int64, error)
 	MarkSmartAccountDeployed(ctx context.Context, smartAccountAddress string) error
 	MarkWebappNotificationRead(ctx context.Context, arg MarkWebappNotificationReadParams) (int64, error)
+	// After the event history the sync needed has expired, queue every known
+	// account for a re-index through the retry set (attempts start at 0).
+	QueueKnownAccountsForSync(ctx context.Context) (int64, error)
+	RecordContextRuleSyncFailure(ctx context.Context, arg RecordContextRuleSyncFailureParams) (int32, error)
 	// Re-points every member row for a given passkey at the user who just proved
 	// ownership of it in a WebAuthn assertion. This is the same linking rule
 	// RegisterAccount applies, triggered at login where it needs no salt and no
@@ -170,8 +183,18 @@ type Querier interface {
 	RevokeRefreshToken(ctx context.Context, tokenHash string) error
 	SessionHasProvedCredential(ctx context.Context, arg SessionHasProvedCredentialParams) (bool, error)
 	SetAccountSignerContextRuleID(ctx context.Context, arg SetAccountSignerContextRuleIDParams) error
+	SetContextRuleAccountLedger(ctx context.Context, arg SetContextRuleAccountLedgerParams) error
+	SetContextRuleCreatedTx(ctx context.Context, arg SetContextRuleCreatedTxParams) error
+	SetContextRuleRemovedTx(ctx context.Context, arg SetContextRuleRemovedTxParams) error
 	SetContextRuleSyncLedger(ctx context.Context, lastLedger int64) error
+	// Flagging stamps members_pending_at once (a re-flag keeps the first stamp);
+	// clearing resets it.
+	SetMultisigProposalMembersPending(ctx context.Context, arg SetMultisigProposalMembersPendingParams) error
 	SlideWebappSessionExpiry(ctx context.Context, arg SlideWebappSessionExpiryParams) error
+	// Session-level advisory lock held for one sync sweep, so only one instance
+	// sweeps at a time. Run it and the unlock on the same connection.
+	TryContextRuleSyncLock(ctx context.Context) (bool, error)
+	UnlockContextRuleSync(ctx context.Context) (bool, error)
 	UpdateAccountSignerIntentLabel(ctx context.Context, arg UpdateAccountSignerIntentLabelParams) error
 	// Mirrors a threshold change that has landed on chain (the threshold policy
 	// is the source of truth; this copy picks how many approvals execute uses).

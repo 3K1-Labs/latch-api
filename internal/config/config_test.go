@@ -426,6 +426,35 @@ func setMainnetEnv(t *testing.T) {
 	for _, key := range requiredMainnetVars {
 		t.Setenv(key, "set-"+key)
 	}
+	for i, key := range requiredMainnetPolicyVars {
+		t.Setenv(key, mainnetPolicyAddresses[i])
+	}
+}
+
+var mainnetPolicyAddresses = []string{
+	"CBZ3UK4O2F6GD242RCKVSQ6REK3T3KDG2DEABCJI7ZTT3WSJ3HEDMKHW",
+	"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+	"CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA",
+}
+
+// F6: mainnet never starts with sessions, allowances and multisig changes
+// silently off; turning them off is an explicit setting.
+func TestLoad_MainnetRequiresPolicyAddresses(t *testing.T) {
+	for _, key := range requiredMainnetPolicyVars {
+		t.Run(key, func(t *testing.T) {
+			setMainnetEnv(t)
+			os.Unsetenv(key)
+
+			_, err := Load()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), key)
+
+			t.Setenv("CONTEXT_RULE_FEATURES_ENABLED", "false")
+			cfg, err := Load()
+			require.NoError(t, err)
+			assert.False(t, cfg.ContextRuleFeaturesEnabled)
+		})
+	}
 }
 
 func TestLoad_MainnetDeployment(t *testing.T) {

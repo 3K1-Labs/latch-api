@@ -2,16 +2,20 @@ package webapp
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/alicebob/miniredis/v2"
+	"github.com/redis/go-redis/v9"
 	"regexp"
 	"testing"
 	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
+	"github.com/google/uuid"
 	db "github.com/latch/backend/internal/db/generated"
 	"github.com/latch/backend/internal/service"
 	"github.com/stellar/go-stellar-sdk/keypair"
@@ -100,6 +104,7 @@ type ruleAdminFixture struct {
 	webauthnVerifier, ed25519Verifier    string
 	catalog                              []CatalogAsset
 	adminSigner                          AdminSigner
+	redis                                *miniredis.Miniredis
 }
 
 func newRuleAdminFixture(t *testing.T, mutate ...func(*RuleAdminConfig)) *ruleAdminFixture {
@@ -127,8 +132,8 @@ func newRuleAdminFixture(t *testing.T, mutate ...func(*RuleAdminConfig)) *ruleAd
 	require.NoError(t, err)
 	bundler, err := NewBundlerService(kp.Seed(), "")
 	require.NoError(t, err)
-	rules := NewContextRulesService(f.chain, "https://rpc.example.com")
-	tx := NewTransactionService(f.chain, bundler, rules, "https://rpc.example.com", testPassphrase, f.webauthnVerifier, f.ed25519Verifier, testContractAddress(t), &fakeGasless{}, registry)
+	rules := NewContextRulesService(f.chain, "https://rpc.example.com", registry)
+	tx := NewTransactionService(f.chain, bundler, rules, "https://rpc.example.com", testPassphrase, f.webauthnVerifier, f.ed25519Verifier, testContractAddress(t), &fakeGasless{}, registry, f.indexer)
 
 	sqlDB, mock, err := sqlmock.New()
 	require.NoError(t, err)
@@ -139,7 +144,9 @@ func newRuleAdminFixture(t *testing.T, mutate ...func(*RuleAdminConfig)) *ruleAd
 	for _, m := range mutate {
 		m(&cfg)
 	}
-	f.svc = NewRuleAdminService(tx, rules, registry, NewPolicyReader(f.chain, "https://rpc.example.com"), f.indexer, db.New(sqlDB), cfg)
+	f.redis = miniredis.RunT(t)
+	f.svc = NewRuleAdminService(tx, rules, registry, NewPolicyReader(f.chain, "https://rpc.example.com"), f.indexer, db.New(sqlDB), cfg,
+		redis.NewClient(&redis.Options{Addr: f.redis.Addr()}))
 	return f
 }
 
@@ -754,9 +761,10 @@ func TestRuleAdmin_ListRules(t *testing.T) {
 		assert.Nil(t, views[0].Policies[0].SpendingLimit)
 	})
 
-	t.Run("indexes an account it has never seen", func(t *testing.T) {
+	t.Run("indexes a known account it has never indexed", func(t *testing.T) {
 		f := newRuleAdminFixture(t)
 		f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows())
+		expectKnown(f, true)
 		f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows(ruleRow(f.account, 0, RulePurposeAdmin, "default", nil, nil, `[]`, `[]`)))
 		views, err := f.svc.ListRules(ctx, f.account)
 		require.NoError(t, err)
@@ -764,20 +772,35 @@ func TestRuleAdmin_ListRules(t *testing.T) {
 		assert.Equal(t, 1, f.indexer.calls)
 	})
 
+	t.Run("never indexes an account latch-api doesn't serve", func(t *testing.T) {
+		f := newRuleAdminFixture(t)
+		f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows())
+		expectKnown(f, false)
+		_, err := f.svc.ListRules(ctx, f.account)
+		require.ErrorIs(t, err, ErrUnknownAccount)
+		assert.Zero(t, f.indexer.calls)
+	})
+
 	errs := []struct {
 		name   string
 		expect func(f *ruleAdminFixture)
 		want   string
 	}{
+		{"known-account check fails", func(f *ruleAdminFixture) {
+			f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows())
+			f.mock.ExpectQuery(sqlIsKnownAccount).WillReturnError(errors.New("db down"))
+		}, "check known account"},
 		{"query fails", func(f *ruleAdminFixture) {
 			f.mock.ExpectQuery(sqlListActiveRules).WillReturnError(errors.New("db down"))
 		}, "list indexed rules"},
 		{"index fails", func(f *ruleAdminFixture) {
 			f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows())
+			expectKnown(f, true)
 			f.indexer.err = errors.New("rpc down")
 		}, "index account"},
 		{"re-read fails", func(f *ruleAdminFixture) {
 			f.mock.ExpectQuery(sqlListActiveRules).WillReturnRows(ruleRows())
+			expectKnown(f, true)
 			f.mock.ExpectQuery(sqlListActiveRules).WillReturnError(errors.New("db down"))
 		}, "list indexed rules"},
 		{"ledger read fails", func(f *ruleAdminFixture) {
@@ -799,4 +822,242 @@ func TestRuleAdmin_ListRules(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func expectKnown(f *ruleAdminFixture, known bool) {
+	f.mock.ExpectQuery(sqlIsKnownAccount).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(known))
+}
+
+func TestRuleAdmin_RequireOwner(t *testing.T) {
+	ctx := context.Background()
+	owner := uuid.New()
+	sqlRegistration := `name: GetSmartAccountRegistrationUserID`
+	tests := []struct {
+		name    string
+		userID  func(f *ruleAdminFixture) string
+		scope   string
+		expect  func(f *ruleAdminFixture)
+		wantErr error
+		wantMsg string
+	}{
+		{"registered owner", func(*ruleAdminFixture) string { return owner.String() }, "", func(f *ruleAdminFixture) {
+			f.mock.ExpectQuery(sqlRegistration).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(owner))
+		}, nil, ""},
+		{"another user", func(*ruleAdminFixture) string { return uuid.NewString() }, "", func(f *ruleAdminFixture) {
+			f.mock.ExpectQuery(sqlRegistration).WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(owner))
+		}, ErrNotAccountOwner, ""},
+		{"not registered", func(*ruleAdminFixture) string { return owner.String() }, "", func(f *ruleAdminFixture) {
+			f.mock.ExpectQuery(sqlRegistration).WillReturnError(sql.ErrNoRows)
+		}, ErrNotAccountOwner, ""},
+		{"registration read fails", func(*ruleAdminFixture) string { return owner.String() }, "", func(f *ruleAdminFixture) {
+			f.mock.ExpectQuery(sqlRegistration).WillReturnError(errors.New("db down"))
+		}, nil, "get smart account registration"},
+		{"user id is not a uuid", func(*ruleAdminFixture) string { return "nope" }, "", func(*ruleAdminFixture) {}, ErrNotAccountOwner, ""},
+		{"wallet token for this wallet", func(f *ruleAdminFixture) string { return f.account }, service.ScopeWallet, func(*ruleAdminFixture) {}, nil, ""},
+		{"wallet token for another wallet", func(*ruleAdminFixture) string { return testContractAddress(t) }, service.ScopeWallet, func(*ruleAdminFixture) {}, ErrNotAccountOwner, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newRuleAdminFixture(t)
+			tc.expect(f)
+			err := f.svc.RequireOwner(ctx, tc.userID(f), tc.scope, f.account)
+			switch {
+			case tc.wantErr != nil:
+				require.ErrorIs(t, err, tc.wantErr)
+			case tc.wantMsg != "":
+				require.ErrorContains(t, err, tc.wantMsg)
+			default:
+				require.NoError(t, err)
+			}
+			require.NoError(t, f.mock.ExpectationsWereMet())
+		})
+	}
+}
+
+func TestRuleAdmin_RequireKnownAccount(t *testing.T) {
+	f := newRuleAdminFixture(t)
+	expectKnown(f, true)
+	require.NoError(t, f.svc.RequireKnownAccount(context.Background(), f.account))
+	expectKnown(f, false)
+	require.ErrorIs(t, f.svc.RequireKnownAccount(context.Background(), f.account), ErrUnknownAccount)
+}
+
+// ── F11: duplicate builds and expiry ────────────────────────────────────────
+
+var sqlGetRuleByID = regexp.QuoteMeta("FROM webapp.context_rules\nWHERE smart_account_address = $1 AND rule_id = $2")
+
+func TestRuleAdmin_RuleIntents(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a retry while the first build may be landing is refused", func(t *testing.T) {
+		f := newRuleAdminFixture(t)
+		dapp := testContractAddress(t)
+		first, err := f.svc.CreateSession(ctx, f.sessionInput(dapp, "play"))
+		require.NoError(t, err)
+		key := ruleIntentKey(f.account, RulePurposeSession, dapp, sessionKeyHex)
+		got, err := f.redis.Get(key)
+		require.NoError(t, err)
+		assert.Equal(t, first.AuthDigestHex, got, "the intent holds the build's auth digest")
+		assert.Equal(t, ruleIntentTTL, f.redis.TTL(key))
+
+		_, err = f.svc.CreateSession(ctx, f.sessionInput(dapp, "play"))
+		require.ErrorIs(t, err, ErrRuleChangePending)
+
+		// A different key or target is a different rule.
+		_, err = f.svc.CreateSession(ctx, f.sessionInput(testContractAddress(t), "play"))
+		require.NoError(t, err)
+
+		// Allowances are guarded the same way.
+		_, err = f.svc.CreateAllowance(ctx, f.allowanceInput("10", "day"), f.catalog)
+		require.NoError(t, err)
+		_, err = f.svc.CreateAllowance(ctx, f.allowanceInput("10", "day"), f.catalog)
+		require.ErrorIs(t, err, ErrRuleChangePending)
+	})
+
+	t.Run("after confirm the retry answers alreadyConfigured", func(t *testing.T) {
+		f := newRuleAdminFixture(t)
+		dapp := testContractAddress(t)
+		_, err := f.svc.CreateSession(ctx, f.sessionInput(dapp, "play"))
+		require.NoError(t, err)
+
+		// The rule lands as id 3 and is confirmed.
+		accountID, err := contractIDFromAddress(f.account)
+		require.NoError(t, err)
+		f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+			return &service.GetTxResult{Status: service.RPCStatusSuccess,
+				EnvelopeXdr:   testInvocationEnvelope(t, accountID, "add_context_rule", scU32(0)),
+				ResultMetaXdr: returnMetaXDR(t, scMap(scMapEntry("id", scU32(3))))}, nil
+		}
+		f.mock.ExpectQuery(sqlGetRuleByID).WithArgs(f.account, int64(3)).WillReturnRows(ruleRows(
+			ruleRow(f.account, 3, RulePurposeSession, "call_contract", dapp, int64(5000),
+				`[{"kind":"External","key_data_hex":"`+sessionKeyHex+`"}]`, `[]`)))
+		res, err := f.svc.ConfirmRuleChange(ctx, f.account, "abc")
+		require.NoError(t, err)
+		assert.Equal(t, RulePurposeSession, res.Purpose)
+		assert.False(t, f.redis.Exists(ruleIntentKey(f.account, RulePurposeSession, dapp, sessionKeyHex)), "confirm clears the intent")
+
+		f.chain.rules[3] = f.keyRule(t, "session", dapp, sessionKeyHex, f.sessionPolicy, u32p(uint32(testLedger+3600/ledgerCloseSeconds)))
+		f.chain.policyReads["get_allowed_fns:3"] = scVec(scSymbol("play"))
+		again, err := f.svc.CreateSession(ctx, f.sessionInput(dapp, "play"))
+		require.NoError(t, err)
+		assert.True(t, again.AlreadyConfigured)
+		assert.False(t, again.ExpiryDiffers, "the same lifetime")
+		require.NoError(t, f.mock.ExpectationsWereMet())
+	})
+
+	t.Run("Redis down: the build is allowed", func(t *testing.T) {
+		f := newRuleAdminFixture(t)
+		f.redis.Close()
+		_, err := f.svc.CreateSession(ctx, f.sessionInput(testContractAddress(t), "play"))
+		require.NoError(t, err)
+	})
+
+	t.Run("no intent store", func(t *testing.T) {
+		f := newRuleAdminFixture(t)
+		f.svc.intents = nil
+		dapp := testContractAddress(t)
+		for range 2 {
+			_, err := f.svc.CreateSession(ctx, f.sessionInput(dapp, "play"))
+			require.NoError(t, err)
+		}
+		f.svc.releaseIntent(ctx, "k")
+	})
+}
+
+func TestRuleAdmin_ExpiryDiffers(t *testing.T) {
+	f := newRuleAdminFixture(t)
+	dapp := testContractAddress(t)
+	f.chain.policyReads["get_allowed_fns:3"] = scVec(scSymbol("play"))
+	hour := uint32(3600 / ledgerCloseSeconds)
+
+	tests := []struct {
+		name     string
+		existing *uint32
+		duration time.Duration
+		want     bool
+	}{
+		{"same lifetime", u32p(uint32(testLedger) + hour), time.Hour, false},
+		{"within an hour", u32p(uint32(testLedger) + hour), 90 * time.Minute, false},
+		{"a day longer", u32p(uint32(testLedger) + hour), 25 * time.Hour, true},
+		{"existing has no expiry", nil, time.Hour, true},
+		{"requested lifetime out of bounds: not flagged", u32p(uint32(testLedger) + hour), time.Second, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f.chain.rules[3] = f.keyRule(t, "session", dapp, sessionKeyHex, f.sessionPolicy, tc.existing)
+			in := f.sessionInput(dapp, "play")
+			in.Duration = tc.duration
+			res, err := f.svc.CreateSession(context.Background(), in)
+			require.NoError(t, err)
+			require.True(t, res.AlreadyConfigured)
+			assert.Equal(t, tc.want, res.ExpiryDiffers)
+		})
+	}
+
+	t.Run("allowance", func(t *testing.T) {
+		f.chain.rules[4] = f.keyRule(t, "allowance", f.asset, sessionKeyHex, f.spendPolicy, u32p(uint32(testLedger)+hour))
+		f.chain.policyReads["get_spending_limit_data:4"] = spendingDataScVal(100_000_000, 0, allowancePeriodLedgers["day"])
+		in := f.allowanceInput("10", "day")
+		in.Duration = 48 * time.Hour
+		res, err := f.svc.CreateAllowance(context.Background(), in, f.catalog)
+		require.NoError(t, err)
+		require.True(t, res.AlreadyConfigured)
+		assert.True(t, res.ExpiryDiffers)
+	})
+}
+
+// F17: confirm records the transaction that created or removed a rule.
+func TestRuleAdmin_ConfirmRecordsTx(t *testing.T) {
+	ctx := context.Background()
+	f := newRuleAdminFixture(t)
+	accountID, err := contractIDFromAddress(f.account)
+	require.NoError(t, err)
+	sqlCreatedTx := regexp.QuoteMeta("SET created_tx_hash = $3")
+	sqlRemovedTx := regexp.QuoteMeta("SET removed_tx_hash = $3")
+
+	f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+		return &service.GetTxResult{Status: service.RPCStatusSuccess,
+			EnvelopeXdr:   testInvocationEnvelope(t, accountID, "add_context_rule", scU32(0)),
+			ResultMetaXdr: returnMetaXDR(t, scMap(scMapEntry("id", scU32(7))))}, nil
+	}
+	f.mock.ExpectExec(sqlCreatedTx).WithArgs(f.account, int64(7), "tx-add").WillReturnResult(sqlmock.NewResult(0, 1))
+	f.mock.ExpectQuery(sqlGetRuleByID).WillReturnError(sql.ErrNoRows)
+	_, err = f.svc.ConfirmRuleChange(ctx, f.account, "tx-add")
+	require.NoError(t, err)
+
+	f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+		return &service.GetTxResult{Status: service.RPCStatusSuccess, EnvelopeXdr: testInvocationEnvelope(t, accountID, "remove_context_rule", scU32(7))}, nil
+	}
+	f.mock.ExpectExec(sqlRemovedTx).WithArgs(f.account, int64(7), "tx-rm").WillReturnError(errors.New("db down"))
+	f.mock.ExpectQuery(sqlGetRuleByID).WillReturnError(sql.ErrNoRows)
+	_, err = f.svc.ConfirmRuleChange(ctx, f.account, "tx-rm")
+	require.NoError(t, err, "a failed history write doesn't fail confirm")
+	require.NoError(t, f.mock.ExpectationsWereMet())
+}
+
+func TestRuleAdmin_ConfirmPurpose(t *testing.T) {
+	ctx := context.Background()
+	f := newRuleAdminFixture(t)
+	accountID, err := contractIDFromAddress(f.account)
+	require.NoError(t, err)
+	f.chain.getTxFn = func(context.Context, string, string) (*service.GetTxResult, error) {
+		return &service.GetTxResult{Status: service.RPCStatusSuccess, EnvelopeXdr: testInvocationEnvelope(t, accountID, "remove_context_rule", scU32(4))}, nil
+	}
+
+	f.mock.ExpectQuery(sqlGetRuleByID).WithArgs(f.account, int64(4)).WillReturnRows(ruleRows(
+		ruleRow(f.account, 4, RulePurposeAllowance, "call_contract", f.asset, nil, `[]`, `[]`)))
+	res, err := f.svc.ConfirmRuleChange(ctx, f.account, "abc")
+	require.NoError(t, err)
+	assert.Equal(t, RulePurposeAllowance, res.Purpose, "a removed rule's purpose is still known")
+
+	f.mock.ExpectQuery(sqlGetRuleByID).WillReturnError(sql.ErrNoRows)
+	res, err = f.svc.ConfirmRuleChange(ctx, f.account, "abc")
+	require.NoError(t, err)
+	assert.Empty(t, res.Purpose)
+
+	f.mock.ExpectQuery(sqlGetRuleByID).WillReturnError(errors.New("db down"))
+	res, err = f.svc.ConfirmRuleChange(ctx, f.account, "abc")
+	require.NoError(t, err, "a lookup failure only loses the detail")
+	assert.Empty(t, res.Purpose)
+	require.NoError(t, f.mock.ExpectationsWereMet())
 }

@@ -79,9 +79,12 @@ type TransactionService struct {
 	// sponsors, and which rules belong to session or allowance keys that
 	// Latch never pays for.
 	registry *PolicyRegistry
+	// indexer re-reads an account's rules when a simulation reports they
+	// changed under a built transaction. nil skips that.
+	indexer accountIndexer
 }
 
-func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient, registry *PolicyRegistry) *TransactionService {
+func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient, registry *PolicyRegistry, indexer accountIndexer) *TransactionService {
 	if registry == nil {
 		registry = &PolicyRegistry{}
 	}
@@ -96,6 +99,7 @@ func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextR
 		counterContractAddress:  counterContractAddress,
 		gasless:                 gasless,
 		registry:                registry,
+		indexer:                 indexer,
 	}
 }
 
@@ -115,10 +119,35 @@ type BuildSendInput struct {
 	// with a backup signer (LATCH_BACKEND_SOLO_BACKUP_SIGNERS.md) — each
 	// backup gets its own dedicated Default context rule (see AddSigner),
 	// so the plain "first Default rule" discovery would bind the
-	// transaction to the wrong rule if the backup passkey signs. Empty
-	// (the common case: no backup signer configured, or SignerType isn't
-	// "passkey") keeps today's exact behavior.
+	// transaction to the wrong rule if the backup passkey signs.
 	KeyDataHex string
+	// PublicKeyHex is an ed25519 signer's public key. Optional: without it
+	// the rule is matched by verifier, skipping any rule that carries a
+	// session, spending-limit or unknown policy.
+	PublicKeyHex string
+}
+
+// ownerSignerRef identifies the signer of a build. A passkey without its key
+// or an ed25519 signer without its public key is matched by verifier; a
+// delegated signer without a G-address by nothing.
+func (s *TransactionService) ownerSignerRef(signerType, signerG, keyDataHex, publicKeyHex string) SignerRef {
+	switch signerType {
+	case "passkey":
+		if keyDataHex != "" {
+			return externalSignerRef(s.webauthnVerifierAddress, keyDataHex)
+		}
+		return verifierSignerRef(s.webauthnVerifierAddress)
+	case "ed25519":
+		if publicKeyHex != "" {
+			return externalSignerRef(s.ed25519VerifierAddress, publicKeyHex)
+		}
+		return verifierSignerRef(s.ed25519VerifierAddress)
+	case "delegated":
+		if signerG != "" {
+			return delegatedSignerRef(signerG)
+		}
+	}
+	return SignerRef{}
 }
 
 type BuildSendResult struct {
@@ -147,29 +176,17 @@ func (s *TransactionService) BuildSend(ctx context.Context, in BuildSendInput, c
 		return BuildSendResult{}, fmt.Errorf("parse amount: %w", err)
 	}
 
-	// A passkey that identifies which key is signing always resolves via
-	// FindRuleForSigner, which never returns a rule that doesn't list this
-	// exact key — this is what lets a backup signer's send bind to its own
-	// dedicated rule instead of the original owner's CallContract/Default
-	// rule (see BuildSendInput.KeyDataHex and LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md).
-	// Every other case (no keyDataHex, or a non-passkey signer) keeps
-	// today's exact behavior.
-	var contextRuleID uint32
-	var discovery ContextRuleDiscovery
-	if in.SignerType == "passkey" && in.KeyDataHex != "" {
-		ruleID, ruleDiscovery, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, externalSignerRef(s.webauthnVerifierAddress, in.KeyDataHex), asset.ContractID)
-		if err != nil {
-			return BuildSendResult{}, fmt.Errorf("find rule for signer: %w", err)
-		}
-		if !ok {
+	// The transfer signs under a rule that lists this signer and lets it
+	// call transfer: never a session or allowance key's rule on the same
+	// asset, and never rule 0 by default. A backup passkey binds to its own
+	// dedicated rule this way (LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md).
+	signer := s.ownerSignerRef(in.SignerType, in.SignerG, in.KeyDataHex, in.PublicKeyHex)
+	contextRuleID, discovery, err := s.contextRules.SelectRule(ctx, in.SmartAccountAddress, signer, asset.ContractID, "transfer")
+	if err != nil {
+		if errors.Is(err, ErrNoUsableRule) && in.SignerType == "passkey" && in.KeyDataHex != "" {
 			return BuildSendResult{}, ErrSignerRuleNotFound
 		}
-		contextRuleID, discovery = ruleID, ruleDiscovery
-	} else {
-		contextRuleID, discovery, err = s.contextRules.DiscoverContextRule(ctx, in.SmartAccountAddress, asset.ContractID)
-		if err != nil {
-			return BuildSendResult{}, fmt.Errorf("discover context rule: %w", err)
-		}
+		return BuildSendResult{}, fmt.Errorf("select context rule: %w", err)
 	}
 
 	fromVal, err := scAddress(in.SmartAccountAddress)
@@ -237,7 +254,7 @@ func (s *TransactionService) BuildSend(ctx context.Context, in BuildSendInput, c
 		return BuildSendResult{}, fmt.Errorf("simulate transfer: %w", err)
 	}
 	if sim.Error != "" {
-		return BuildSendResult{}, fmt.Errorf("transfer simulation failed: %s", sim.Error)
+		return BuildSendResult{}, s.simulationError(ctx, in.SmartAccountAddress, "transfer simulation failed", sim.Error)
 	}
 	if len(sim.Results) == 0 {
 		return BuildSendResult{}, fmt.Errorf("simulation returned no results")
@@ -278,22 +295,24 @@ func (s *TransactionService) BuildSend(ctx context.Context, in BuildSendInput, c
 	// the asset — take the rule this signer holds for that contract; every
 	// other call (the transfer, approve on the asset itself) keeps the rule
 	// resolved above.
-	rules := map[string]uint32{asset.ContractID: contextRuleID}
-	contextRuleIDs, err := contextRuleIDsPerContext(entries[smartAccountAuthEntryIndex], func(contract string) (uint32, error) {
-		if id, ok := rules[contract]; ok {
+	// Rules are chosen per contract and function, so approve on a fee token
+	// never lands on a rule that only allows transfer.
+	rules := map[string]uint32{asset.ContractID + ":transfer": contextRuleID}
+	contextRuleIDs, err := contextRuleIDsPerContext(entries[smartAccountAuthEntryIndex], func(contract, fn string) (uint32, error) {
+		if id, ok := rules[contract+":"+fn]; ok {
 			return id, nil
 		}
-		if contract != wrap.feeForwarder && contract != wrap.fee.Token {
+		if contract != wrap.feeForwarder && contract != wrap.fee.Token && contract != asset.ContractID {
 			return contextRuleID, nil
 		}
-		id, ok, err := s.resolveSignerRule(ctx, in.SmartAccountAddress, in.SignerType, in.SignerG, in.KeyDataHex, contract)
+		id, ok, err := s.resolveSignerRule(ctx, in.SmartAccountAddress, signer, contract, fn)
 		if err != nil {
 			return 0, fmt.Errorf("resolve fee rule: %w", err)
 		}
 		if !ok {
 			return 0, ErrFeeRuleNotFound
 		}
-		rules[contract] = id
+		rules[contract+":"+fn] = id
 		return id, nil
 	})
 	if err != nil {
@@ -429,6 +448,12 @@ type SubmitResult struct {
 	// reads back the new signer and context-rule ids — parse it from here
 	// rather than re-querying the ledger. Empty on a PENDING result.
 	ResultMetaXdr string
+	// MembersPending is set by a multisig signer/threshold execute whose
+	// member rows will be updated once the change is confirmed.
+	MembersPending bool
+	// RuleChange is the operation kind (set_threshold, add_signer,
+	// remove_signer) of an executed multisig signer/threshold change.
+	RuleChange string
 }
 
 // SubmitWebAuthn attaches a passkey assertion to the smart-account auth
@@ -709,11 +734,11 @@ func (s *TransactionService) PrepareSign(ctx context.Context, in PrepareSignInpu
 		contextRuleID, discovery, rule = ruleID, ruleDiscovery, r
 	} else {
 		id, d, err := s.contextRules.DiscoverDefaultContextRule(ctx, in.SmartAccountAddress)
+		if errors.Is(err, ErrNoUsableRule) {
+			return PrepareSignResult{}, fmt.Errorf("%w: no usable Default context rule found for this smart account", ErrPrepareSignNoContextRule)
+		}
 		if err != nil {
 			return PrepareSignResult{}, fmt.Errorf("discover context rule: %w", err)
-		}
-		if d == ContextRuleDiscoveryFallback {
-			return PrepareSignResult{}, fmt.Errorf("%w: no Default context rule found for this smart account", ErrPrepareSignNoContextRule)
 		}
 		r, ruleOK, err := s.contextRules.RuleAtID(ctx, in.SmartAccountAddress, id)
 		if err != nil {
@@ -733,7 +758,7 @@ func (s *TransactionService) PrepareSign(ctx context.Context, in PrepareSignInpu
 		return PrepareSignResult{}, fmt.Errorf("simulate transaction: %w", err)
 	}
 	if sim.Error != "" {
-		return PrepareSignResult{}, fmt.Errorf("simulation failed: %s", sim.Error)
+		return PrepareSignResult{}, s.simulationError(ctx, in.SmartAccountAddress, "simulation failed", sim.Error)
 	}
 	if len(sim.Results) == 0 {
 		return PrepareSignResult{}, fmt.Errorf("simulation returned no results")
@@ -937,9 +962,12 @@ func (s *TransactionService) submitWithBundler(ctx context.Context, txXdrB64 str
 		return SubmitResult{}, fmt.Errorf("enforcing-mode simulation: %w", err)
 	}
 	if sim.Error != "" {
-		return SubmitResult{}, fmt.Errorf("auth validation failed: %s", sim.Error)
+		return SubmitResult{}, s.simulationError(ctx, authEntriesAccount(entries), "auth validation failed", sim.Error)
 	}
 	if sponsored {
+		if err := checkSponsoredWallet(wallet, entries); err != nil {
+			return SubmitResult{}, err
+		}
 		return submitSponsored(ctx, s.gasless, wallet, hostFunction, entries)
 	}
 

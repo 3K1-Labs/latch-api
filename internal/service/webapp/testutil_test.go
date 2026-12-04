@@ -102,5 +102,5 @@ func newMockMultisigProposalService(t *testing.T, soroban sorobanRPC, contextRul
 	bundlerSvc, err := NewBundlerService(bundlerKp.Seed(), "")
 	require.NoError(t, err)
 
-	return NewMultisigProposalService(soroban, bundlerSvc, contextRules, balances, txSvc, q, "https://rpc.example.com", testPassphrase, testContractAddress(t), nil), mock
+	return NewMultisigProposalService(soroban, bundlerSvc, contextRules, balances, txSvc, q, "https://rpc.example.com", testPassphrase, testContractAddress(t), nil, nil), mock
 }
