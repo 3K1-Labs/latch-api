@@ -285,6 +285,32 @@ func TestDecodeSingleInvocation_Success(t *testing.T) {
 	assert.True(t, scValEqual(got.Args[1], scU32(9)))
 }
 
+func TestDecodeSingleInvocation_FeeBump(t *testing.T) {
+	contractAddr := testContractAddress(t)
+	contractID, err := contractIDFromAddress(contractAddr)
+	require.NoError(t, err)
+
+	var inner xdr.TransactionEnvelope
+	require.NoError(t, xdr.SafeUnmarshalBase64(testInvocationEnvelope(t, contractID, "add_context_rule", scU32(7)), &inner))
+	envelope := xdr.TransactionEnvelope{
+		Type: xdr.EnvelopeTypeEnvelopeTypeTxFeeBump,
+		FeeBump: &xdr.FeeBumpTransactionEnvelope{Tx: xdr.FeeBumpTransaction{
+			FeeSource: xdr.MustMuxedAddress(testGAddress),
+			Fee:       200,
+			InnerTx:   xdr.FeeBumpTransactionInnerTx{Type: xdr.EnvelopeTypeEnvelopeTypeTx, V1: inner.V1},
+		}},
+	}
+	b64, err := xdr.MarshalBase64(envelope)
+	require.NoError(t, err)
+
+	got, err := decodeSingleInvocation(b64)
+	require.NoError(t, err)
+	assert.Equal(t, contractID, got.ContractID)
+	assert.Equal(t, "add_context_rule", got.FunctionName)
+	require.Len(t, got.Args, 1)
+	assert.True(t, scValEqual(got.Args[0], scU32(7)))
+}
+
 func TestDecodeSingleInvocation_WrongOperationCount(t *testing.T) {
 	envelope := xdr.TransactionEnvelope{
 		Type: xdr.EnvelopeTypeEnvelopeTypeTx,
