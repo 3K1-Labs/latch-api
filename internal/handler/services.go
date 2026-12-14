@@ -54,6 +54,12 @@ type accountService interface {
 	GetFundingStatus(ctx context.Context, userID, scope, memoID, network string) (service.DepositStatus, error)
 }
 
+// moonPayWidgetService builds signed MoonPay buy URLs for a caller's own smart
+// account.
+type moonPayWidgetService interface {
+	CreateWidgetURL(ctx context.Context, in webapp.MoonPayWidgetInput) (webapp.MoonPayWidget, error)
+}
+
 // smartAccountDeployService is the subset of *webapp.SmartAccountService the
 // mobile deploy routes need. The bundler keypair that pays for and signs these
 // deployments lives server-side; latch-mobile used to hold it in

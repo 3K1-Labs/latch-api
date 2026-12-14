@@ -163,6 +163,12 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	if !bundlerPolicy.Configured() {
 		slog.Warn("BUNDLER_ALLOWED_CONTRACTS not set — the mobile relay will pay fees for any contract")
 	}
+	// Signed MoonPay URLs for mobile and the extension. Uses accountSvc, and so
+	// the full relayer budget: no provider call follows the relayer here.
+	moonPayHandler := handler.NewMoonPayHandler(webapp.NewMoonPayWidgetService(
+		accountSvc, cfg.WebAppOnRampIntentTTL, cfg.Network,
+		cfg.WebAppMoonPaySecretKey, cfg.WebAppMoonPayPublishableKey, cfg.WebAppMoonPayWidgetBuyURL,
+	), auditSvc)
 	passkeyCredentialHandler := handler.NewPasskeyCredentialHandler(passkeyCredentialSvc, auditSvc)
 	cosignHandler := handler.NewCosignHandler(cosignSvc, auditSvc, pushTokenSvc, expoNotifier, notificationSvc)
 	wckBundleHandler := handler.NewWCKBundleHandler(wckBundleSvc, auditSvc)
@@ -348,6 +354,13 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 			accounts.GET("", accountHandler.List)
 			accounts.POST("/deposit-intent", fundingIntentLimiter, accountHandler.CreateDepositIntent)
 			accounts.GET("/deposit/status/:memo_id", accountHandler.DepositStatus)
+		}
+
+		onRamp := v1.Group("/on-ramp")
+		onRamp.Use(middleware.RequireAuth(cfg.JWTSecret), authedLimiter)
+		{
+			// Mints a funding intent, so it shares deposit-intent's budget.
+			onRamp.POST("/moonpay/widget-url", fundingIntentLimiter, moonPayHandler.CreateWidgetURL)
 		}
 
 		// Bundler-paid transaction submission for mobile: sends, swaps,

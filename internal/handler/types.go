@@ -76,6 +76,20 @@ type depositIntentDataResponse struct {
 	Data depositIntentResponse `json:"data"`
 }
 
+// moonPayWidgetResponse is a funding intent plus the signed MoonPay URL that
+// pays into it. The intent fields match depositIntentResponse.
+type moonPayWidgetResponse struct {
+	WidgetURL   string `json:"widget_url" example:"https://buy.moonpay.com?apiKey=...&signature=..."`
+	IntentID    string `json:"intent_id" example:"b3a1..."`
+	MemoID      string `json:"memo_id" example:"17540123456789"`
+	PoolAddress string `json:"pool_address" example:"GB3POOLADDRESSEXAMPLE"`
+	ExpiresAt   string `json:"expires_at" example:"2026-07-22T12:00:00Z"`
+}
+
+type moonPayWidgetDataResponse struct {
+	Data moonPayWidgetResponse `json:"data"`
+}
+
 type depositForwardResponse struct {
 	TxHash    string  `json:"tx_hash"`
 	Amount    string  `json:"amount"`

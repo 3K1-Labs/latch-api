@@ -60,6 +60,7 @@ Go REST API backend for a Stellar blockchain mobile wallet. Handles auth, encryp
 | POST   | `/api/transaction/simulate` | None         | Simulate a Soroban transaction                    |
 | POST   | `/v1/transaction/build-send` | Bearer JWT  | Build a user-paid send (wrapped in FeeForwarder `forward()`) for the phone to sign |
 | POST   | `/v1/transaction/build-swap` | Bearer JWT  | Build a user-paid swap (wrapped in `forward()`) for the phone to sign |
+| POST   | `/v1/on-ramp/moonpay/widget-url` | Bearer JWT | Mint a funding intent and return a signed MoonPay buy URL for it |
 
 ### Encryption (two-phase)
 
