@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -186,6 +188,11 @@ type moonPayWidgetBuyURLParams struct {
 	FiatCode              string
 	ExternalCustomerID    string
 	ExternalTransactionID string
+	// LockAmount stops the customer editing FiatAmount inside the widget.
+	LockAmount bool
+	// AllowedIPHash ties the URL to the customer's IP — see moonPayIPHash.
+	// Empty leaves allowedIpAddress out.
+	AllowedIPHash string
 }
 
 // buildSignedMoonPayWidgetBuyURL mirrors lib/on-ramp/widget-url.ts's
@@ -207,15 +214,52 @@ func buildSignedMoonPayWidgetBuyURL(baseURL, secretKey, publishableKey string, p
 		{"externalTransactionId", p.ExternalTransactionID},
 		{"showWalletAddressForm", "true"},
 	}
+	if p.LockAmount {
+		params = append(params, struct{ key, value string }{"lockAmount", "true"})
+	}
+	if p.AllowedIPHash != "" {
+		params = append(params, struct{ key, value string }{"allowedIpAddress", p.AllowedIPHash})
+	}
+	// An empty value would be sent as "key=", so drop it. This is how a caller
+	// leaves the amount for the customer to enter in the widget.
+	params = slices.DeleteFunc(params, func(kv struct{ key, value string }) bool { return kv.value == "" })
 
 	query := encodeOrderedQueryParams(params)
 
-	mac := hmac.New(sha256.New, []byte(secretKey))
-	mac.Write([]byte("?" + query))
-	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	signature := moonPayHMAC(secretKey, "?"+query)
 
 	params = append(params, struct{ key, value string }{"signature", signature})
 	return baseURL + "?" + encodeOrderedQueryParams(params)
+}
+
+// moonPayIPHash returns MoonPay's allowedIpAddress value: base64 HMAC-SHA256 of
+// the customer's public IP, keyed with the secret key. MoonPay compares hashes
+// exactly, so the IP must be in canonical form first (IPv4-mapped IPv6
+// unmapped, IPv6 compressed and lowercase).
+//
+// Against the sandbox, a loopback or private address returns "" so the
+// parameter is omitted: local development never sees the public IP MoonPay
+// does, and a hash that cannot match stops the widget loading. Live keys always
+// produce a hash.
+func moonPayIPHash(secretKey, clientIP string) (string, error) {
+	addr, err := netip.ParseAddr(clientIP)
+	if err != nil {
+		return "", fmt.Errorf("parse client ip: %w", err)
+	}
+	addr = addr.Unmap().WithZone("")
+	if strings.HasPrefix(secretKey, "sk_test_") && (addr.IsLoopback() || addr.IsPrivate()) {
+		return "", nil
+	}
+
+	return moonPayHMAC(secretKey, addr.String()), nil
+}
+
+// moonPayHMAC is the base64 HMAC-SHA256 MoonPay uses for both the URL
+// signature and allowedIpAddress.
+func moonPayHMAC(secretKey, message string) string {
+	mac := hmac.New(sha256.New, []byte(secretKey))
+	mac.Write([]byte(message))
+	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func encodeOrderedQueryParams(params []struct{ key, value string }) string {

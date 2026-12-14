@@ -68,6 +68,7 @@ func registeredRoutes(t *testing.T, cfg *config.Config) map[string]bool {
 // every webapp group because they were gated on the testnet services.
 var gatedRoutes = []string{
 	"POST /v1/transaction/submit",
+	"POST /v1/on-ramp/moonpay/widget-url",
 	"POST /v1/smart-account/backup-signer/confirm-add",
 	"POST /v1/smart-account/ed25519",
 	"POST /v1/passkey-credentials/lookup",
