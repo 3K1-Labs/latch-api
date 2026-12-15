@@ -5208,6 +5208,75 @@
                 }
             }
         },
+        "/v1/on-ramp/moonpay/widget-url": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Mints a funding intent for one of the caller's smart accounts and returns a\nsigned MoonPay URL that buys XLM into it. Open widget_url unchanged (any edit\nbreaks the signature) and straight away: it is tied to the caller's current IP.\nNot idempotent — every call mints a new intent.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "on-ramp"
+                ],
+                "summary": "Create a signed MoonPay buy URL",
+                "parameters": [
+                    {
+                        "description": "Smart account and optional amount",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.createMoonPayWidgetURLRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handler.moonPayWidgetDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/handler.apiErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/v1/passkey-credentials/challenge": {
             "post": {
                 "description": "Issues a single-use nonce, not bound to any credential — the caller runs a\nWebAuthn \"get\" ceremony with no allowCredentials and finds out which credential\nanswered from the result. Sign the nonce with it and pass the assertion to\nPOST /v1/passkey-credentials/lookup.",
@@ -7220,6 +7289,33 @@
                 }
             }
         },
+        "handler.createMoonPayWidgetURLRequest": {
+            "type": "object",
+            "required": [
+                "smart_account_address"
+            ],
+            "properties": {
+                "fiat_amount": {
+                    "description": "FiatAmount is optional. When set, the customer cannot change it in the\nwidget; when omitted, they enter it there.",
+                    "type": "string",
+                    "maxLength": 20,
+                    "example": "50"
+                },
+                "fiat_code": {
+                    "description": "FiatCode is the ISO 4217 code FiatAmount is in. Required with FiatAmount.",
+                    "type": "string",
+                    "example": "USD"
+                },
+                "network": {
+                    "description": "Network is optional and only checked against the deployment's.",
+                    "type": "string",
+                    "example": "testnet"
+                },
+                "smart_account_address": {
+                    "type": "string"
+                }
+            }
+        },
         "handler.createSessionV1Request": {
             "type": "object",
             "required": [
@@ -7481,7 +7577,36 @@
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/internal_handler.depositStatusResponse"
+                    "$ref": "#/definitions/handler.depositStatusResponse"
+                }
+            }
+        },
+        "handler.depositStatusResponse": {
+            "type": "object",
+            "properties": {
+                "c_address": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "forwards": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.depositForwardResponse"
+                    }
+                },
+                "intent_id": {
+                    "type": "string"
+                },
+                "memo_id": {
+                    "type": "string"
+                },
+                "pool_address": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
@@ -7623,6 +7748,39 @@
                 "message": {
                     "type": "string",
                     "example": "OTP sent"
+                }
+            }
+        },
+        "handler.moonPayWidgetDataResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/handler.moonPayWidgetResponse"
+                }
+            }
+        },
+        "handler.moonPayWidgetResponse": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string",
+                    "example": "2026-07-22T12:00:00Z"
+                },
+                "intent_id": {
+                    "type": "string",
+                    "example": "b3a1..."
+                },
+                "memo_id": {
+                    "type": "string",
+                    "example": "17540123456789"
+                },
+                "pool_address": {
+                    "type": "string",
+                    "example": "GB3POOLADDRESSEXAMPLE"
+                },
+                "widget_url": {
+                    "type": "string",
+                    "example": "https://buy.moonpay.com?apiKey=...\u0026signature=..."
                 }
             }
         },
@@ -8069,35 +8227,6 @@
                     "type": "string"
                 },
                 "wallet": {
-                    "type": "string"
-                }
-            }
-        },
-        "internal_handler.depositStatusResponse": {
-            "type": "object",
-            "properties": {
-                "c_address": {
-                    "type": "string"
-                },
-                "expires_at": {
-                    "type": "string"
-                },
-                "forwards": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/handler.depositForwardResponse"
-                    }
-                },
-                "intent_id": {
-                    "type": "string"
-                },
-                "memo_id": {
-                    "type": "string"
-                },
-                "pool_address": {
-                    "type": "string"
-                },
-                "status": {
                     "type": "string"
                 }
             }

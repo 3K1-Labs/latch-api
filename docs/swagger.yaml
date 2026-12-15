@@ -273,6 +273,29 @@ definitions:
     required:
     - smart_account_address
     type: object
+  handler.createMoonPayWidgetURLRequest:
+    properties:
+      fiat_amount:
+        description: |-
+          FiatAmount is optional. When set, the customer cannot change it in the
+          widget; when omitted, they enter it there.
+        example: "50"
+        maxLength: 20
+        type: string
+      fiat_code:
+        description: FiatCode is the ISO 4217 code FiatAmount is in. Required with
+          FiatAmount.
+        example: USD
+        type: string
+      network:
+        description: Network is optional and only checked against the deployment's.
+        example: testnet
+        type: string
+      smart_account_address:
+        type: string
+    required:
+    - smart_account_address
+    type: object
   handler.createSessionV1Request:
     properties:
       allowed_fns:
@@ -461,7 +484,26 @@ definitions:
   handler.depositStatusDataResponse:
     properties:
       data:
-        $ref: '#/definitions/internal_handler.depositStatusResponse'
+        $ref: '#/definitions/handler.depositStatusResponse'
+    type: object
+  handler.depositStatusResponse:
+    properties:
+      c_address:
+        type: string
+      expires_at:
+        type: string
+      forwards:
+        items:
+          $ref: '#/definitions/handler.depositForwardResponse'
+        type: array
+      intent_id:
+        type: string
+      memo_id:
+        type: string
+      pool_address:
+        type: string
+      status:
+        type: string
     type: object
   handler.encryptedBlobResponse:
     properties:
@@ -555,6 +597,29 @@ definitions:
     properties:
       message:
         example: OTP sent
+        type: string
+    type: object
+  handler.moonPayWidgetDataResponse:
+    properties:
+      data:
+        $ref: '#/definitions/handler.moonPayWidgetResponse'
+    type: object
+  handler.moonPayWidgetResponse:
+    properties:
+      expires_at:
+        example: "2026-07-22T12:00:00Z"
+        type: string
+      intent_id:
+        example: b3a1...
+        type: string
+      memo_id:
+        example: "17540123456789"
+        type: string
+      pool_address:
+        example: GB3POOLADDRESSEXAMPLE
+        type: string
+      widget_url:
+        example: https://buy.moonpay.com?apiKey=...&signature=...
         type: string
     type: object
   handler.pricesDataResponse:
@@ -860,25 +925,6 @@ definitions:
     - key_type
     - nonce
     - wallet
-    type: object
-  internal_handler.depositStatusResponse:
-    properties:
-      c_address:
-        type: string
-      expires_at:
-        type: string
-      forwards:
-        items:
-          $ref: '#/definitions/handler.depositForwardResponse'
-        type: array
-      intent_id:
-        type: string
-      memo_id:
-        type: string
-      pool_address:
-        type: string
-      status:
-        type: string
     type: object
   service.AssetIdentity:
     properties:
@@ -5472,6 +5518,54 @@ paths:
       summary: Get the caller's unread notification count
       tags:
       - notifications
+  /v1/on-ramp/moonpay/widget-url:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Mints a funding intent for one of the caller's smart accounts and returns a
+        signed MoonPay URL that buys XLM into it. Open widget_url unchanged (any edit
+        breaks the signature) and straight away: it is tied to the caller's current IP.
+        Not idempotent — every call mints a new intent.
+      parameters:
+      - description: Smart account and optional amount
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createMoonPayWidgetURLRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.moonPayWidgetDataResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/handler.apiErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a signed MoonPay buy URL
+      tags:
+      - on-ramp
   /v1/passkey-credentials/challenge:
     post:
       description: |-
