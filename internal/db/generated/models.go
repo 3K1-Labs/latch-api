@@ -167,6 +167,46 @@ type WebappAuditLog struct {
 	CreatedAt time.Time             `json:"created_at"`
 }
 
+type WebappContextRule struct {
+	ID                  uuid.UUID       `json:"id"`
+	SmartAccountAddress string          `json:"smart_account_address"`
+	RuleID              sql.NullInt64   `json:"rule_id"`
+	Purpose             string          `json:"purpose"`
+	ScopeKind           string          `json:"scope_kind"`
+	ScopeTarget         sql.NullString  `json:"scope_target"`
+	Name                string          `json:"name"`
+	ValidUntilLedger    sql.NullInt64   `json:"valid_until_ledger"`
+	Signers             json.RawMessage `json:"signers"`
+	Policies            json.RawMessage `json:"policies"`
+	Status              string          `json:"status"`
+	CreatedTxHash       sql.NullString  `json:"created_tx_hash"`
+	RemovedTxHash       sql.NullString  `json:"removed_tx_hash"`
+	CreatedAt           time.Time       `json:"created_at"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+}
+
+type WebappContextRuleAccount struct {
+	SmartAccountAddress string    `json:"smart_account_address"`
+	IndexedLedger       int64     `json:"indexed_ledger"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+type WebappContextRuleSync struct {
+	ID         bool      `json:"id"`
+	LastLedger int64     `json:"last_ledger"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+type WebappContextRuleSyncRetry struct {
+	SmartAccountAddress string    `json:"smart_account_address"`
+	Attempts            int32     `json:"attempts"`
+	LastError           string    `json:"last_error"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
 type WebappMultisigAccount struct {
 	ID                  uuid.UUID `json:"id"`
 	UserID              uuid.UUID `json:"user_id"`
@@ -244,6 +284,8 @@ type WebappMultisigProposal struct {
 	Status                     string         `json:"status"`
 	ExecutedTxHash             sql.NullString `json:"executed_tx_hash"`
 	CreatedAt                  int64          `json:"created_at"`
+	MembersPending             bool           `json:"members_pending"`
+	MembersPendingAt           sql.NullInt64  `json:"members_pending_at"`
 }
 
 type WebappNotification struct {

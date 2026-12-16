@@ -20,6 +20,7 @@ type Querier interface {
 	CountUnreadNotificationsForWallet(ctx context.Context, walletAddress sql.NullString) (int64, error)
 	CountUnreadWebappNotifications(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteAccountSignerByCredential(ctx context.Context, arg DeleteAccountSignerByCredentialParams) error
+	DeleteContextRuleSyncRetry(ctx context.Context, smartAccountAddress string) error
 	// Retention / garbage collection. Background sweeps that bound table growth.
 	// The cosign queue is high-churn (every multisig tx creates a request with a
 	// ~23h TTL); without this it grows unbounded. wck_bundles and wallet_memberships
@@ -30,6 +31,8 @@ type Querier interface {
 	DeleteExpiredCosignRequests(ctx context.Context, before time.Time) (int64, error)
 	DeleteMultisigApprovalsForProposal(ctx context.Context, proposalID uuid.UUID) error
 	DeleteMultisigDraftMember(ctx context.Context, arg DeleteMultisigDraftMemberParams) error
+	// Drops one member after its signer was removed from the account on chain.
+	DeleteMultisigMember(ctx context.Context, arg DeleteMultisigMemberParams) error
 	DeleteMultisigMembersForAccount(ctx context.Context, multisigAccountID uuid.UUID) error
 	DeletePasskeyCredential(ctx context.Context, credentialID string) error
 	DeletePushDevice(ctx context.Context, arg DeletePushDeviceParams) error
@@ -50,6 +53,9 @@ type Querier interface {
 	GetActiveMultisigDraftForUser(ctx context.Context, creatorUserID uuid.UUID) (WebappMultisigDraft, error)
 	GetBackupByUserID(ctx context.Context, userID uuid.UUID) (GetBackupByUserIDRow, error)
 	GetClientBlobByUserID(ctx context.Context, userID uuid.UUID) (sql.NullString, error)
+	// One indexed rule, live or removed: what confirm reports a change applied to.
+	GetContextRuleByID(ctx context.Context, arg GetContextRuleByIDParams) (WebappContextRule, error)
+	GetContextRuleSyncLedger(ctx context.Context) (int64, error)
 	GetCosignRequest(ctx context.Context, id uuid.UUID) (CosignRequest, error)
 	GetLatestWebauthnChallenge(ctx context.Context, arg GetLatestWebauthnChallengeParams) (WebappWebauthnChallenge, error)
 	GetMultisigAccountByAddress(ctx context.Context, smartAccountAddress string) (WebappMultisigAccount, error)
@@ -106,8 +112,16 @@ type Querier interface {
 	InsertWebappSession(ctx context.Context, arg InsertWebappSessionParams) error
 	InsertWebappUser(ctx context.Context, arg InsertWebappUserParams) error
 	InsertWebauthnChallenge(ctx context.Context, arg InsertWebauthnChallengeParams) error
+	// Whether latch-api serves this smart account: it is already indexed, or one
+	// of the account tables records it.
+	IsKnownSmartAccount(ctx context.Context, address string) (sql.NullBool, error)
 	ListAccountSignerCredentialIDsForAddress(ctx context.Context, smartAccountAddress string) ([]sql.NullString, error)
+	ListActiveContextRules(ctx context.Context, smartAccountAddress string) ([]WebappContextRule, error)
+	ListBackupSignerRuleIDs(ctx context.Context, smartAccountAddress string) ([]int64, error)
+	ListContextRuleSyncRetries(ctx context.Context, limit int32) ([]string, error)
 	ListCosignSignatures(ctx context.Context, requestID uuid.UUID) ([]CosignSignature, error)
+	// Every smart account latch-api knows of, for the backfill.
+	ListKnownSmartAccounts(ctx context.Context) ([]string, error)
 	// Visible to a user only if they hold a member row (established at draft-join
 	// time, via register, or re-linked at login by RelinkMultisigMembersByCredential)
 	// linked to their session — i.e. a wallet they can actually sign for. Creator
@@ -120,6 +134,8 @@ type Querier interface {
 	ListMultisigApprovalsWithMemberForProposal(ctx context.Context, proposalID uuid.UUID) ([]ListMultisigApprovalsWithMemberForProposalRow, error)
 	ListMultisigDraftMembersForDraft(ctx context.Context, draftID uuid.UUID) ([]WebappMultisigDraftMember, error)
 	ListMultisigMembersForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]WebappMultisigMember, error)
+	// Executed signer/threshold changes whose rows still need updating, oldest first.
+	ListMultisigProposalsMembersPending(ctx context.Context, limit int32) ([]ListMultisigProposalsMembersPendingRow, error)
 	ListMultisigProposalsWithApprovalCountForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]ListMultisigProposalsWithApprovalCountForAccountRow, error)
 	// cursor is the created_at of the last row the caller already has; pass NULL
 	// for the first page. Keyset pagination, not OFFSET, so paging stays cheap as
@@ -138,6 +154,13 @@ type Querier interface {
 	// for the first page.
 	ListWebappNotificationsForUser(ctx context.Context, arg ListWebappNotificationsForUserParams) ([]ListWebappNotificationsForUserRow, error)
 	ListWebauthnCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]ListWebauthnCredentialsForUserRow, error)
+	// Takes the account's index watermark row for update (creating it at 0 the
+	// first time) and returns the ledger its index was last read at.
+	LockContextRuleAccount(ctx context.Context, smartAccountAddress string) (int64, error)
+	// First half of a re-index, run in the same transaction as the upserts of
+	// the rules still live on chain (which set them back to active). Rule ids
+	// are never reused, so a rule left removed never comes back.
+	MarkAccountContextRulesRemoved(ctx context.Context, smartAccountAddress string) error
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.NullUUID) error
 	MarkAllNotificationsReadForWallet(ctx context.Context, walletAddress sql.NullString) error
 	MarkAllWebappNotificationsRead(ctx context.Context, userID uuid.UUID) error
@@ -146,6 +169,10 @@ type Querier interface {
 	MarkNotificationReadForWallet(ctx context.Context, arg MarkNotificationReadForWalletParams) (int64, error)
 	MarkSmartAccountDeployed(ctx context.Context, smartAccountAddress string) error
 	MarkWebappNotificationRead(ctx context.Context, arg MarkWebappNotificationReadParams) (int64, error)
+	// After the event history the sync needed has expired, queue every known
+	// account for a re-index through the retry set (attempts start at 0).
+	QueueKnownAccountsForSync(ctx context.Context) (int64, error)
+	RecordContextRuleSyncFailure(ctx context.Context, arg RecordContextRuleSyncFailureParams) (int32, error)
 	// Re-points every member row for a given passkey at the user who just proved
 	// ownership of it in a WebAuthn assertion. This is the same linking rule
 	// RegisterAccount applies, triggered at login where it needs no salt and no
@@ -156,8 +183,22 @@ type Querier interface {
 	RevokeRefreshToken(ctx context.Context, tokenHash string) error
 	SessionHasProvedCredential(ctx context.Context, arg SessionHasProvedCredentialParams) (bool, error)
 	SetAccountSignerContextRuleID(ctx context.Context, arg SetAccountSignerContextRuleIDParams) error
+	SetContextRuleAccountLedger(ctx context.Context, arg SetContextRuleAccountLedgerParams) error
+	SetContextRuleCreatedTx(ctx context.Context, arg SetContextRuleCreatedTxParams) error
+	SetContextRuleRemovedTx(ctx context.Context, arg SetContextRuleRemovedTxParams) error
+	SetContextRuleSyncLedger(ctx context.Context, lastLedger int64) error
+	// Flagging stamps members_pending_at once (a re-flag keeps the first stamp);
+	// clearing resets it.
+	SetMultisigProposalMembersPending(ctx context.Context, arg SetMultisigProposalMembersPendingParams) error
 	SlideWebappSessionExpiry(ctx context.Context, arg SlideWebappSessionExpiryParams) error
+	// Session-level advisory lock held for one sync sweep, so only one instance
+	// sweeps at a time. Run it and the unlock on the same connection.
+	TryContextRuleSyncLock(ctx context.Context) (bool, error)
+	UnlockContextRuleSync(ctx context.Context) (bool, error)
 	UpdateAccountSignerIntentLabel(ctx context.Context, arg UpdateAccountSignerIntentLabelParams) error
+	// Mirrors a threshold change that has landed on chain (the threshold policy
+	// is the source of truth; this copy picks how many approvals execute uses).
+	UpdateMultisigAccountThreshold(ctx context.Context, arg UpdateMultisigAccountThresholdParams) error
 	UpdateMultisigApprovalDelegatedFinish(ctx context.Context, arg UpdateMultisigApprovalDelegatedFinishParams) error
 	UpdateMultisigDraftDeployed(ctx context.Context, arg UpdateMultisigDraftDeployedParams) error
 	UpdateMultisigDraftPredictedAddress(ctx context.Context, arg UpdateMultisigDraftPredictedAddressParams) error
@@ -170,6 +211,10 @@ type Querier interface {
 	// whenever the caller passed NULL, so both fields survive either order.
 	UpdateOnRampIntent(ctx context.Context, arg UpdateOnRampIntentParams) (WebappOnRampIntent, error)
 	UpdateWebauthnCredentialSignCount(ctx context.Context, arg UpdateWebauthnCredentialSignCountParams) error
+	// Records a rule as read from chain. A purpose already set to something
+	// specific (e.g. by the flow that created the rule) is kept; only 'unknown'
+	// is replaced by what the chain read infers.
+	UpsertActiveContextRule(ctx context.Context, arg UpsertActiveContextRuleParams) error
 	UpsertBackup(ctx context.Context, arg UpsertBackupParams) error
 	UpsertClientEncryptedBackup(ctx context.Context, arg UpsertClientEncryptedBackupParams) error
 	UpsertEncryptionKey(ctx context.Context, arg UpsertEncryptionKeyParams) (string, error)

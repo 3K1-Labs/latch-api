@@ -144,7 +144,7 @@ func (h *TransactionRelayHandler) Submit(c *gin.Context) {
 
 	// Bound fee griefing before spending anything: the caller chose this
 	// contract, and the bundler is about to pay for the call.
-	if err := h.policy.CheckEnvelope(req.TxXdr); err != nil {
+	if err := h.policy.CheckEnvelope(req.TxXdr); err != nil && !h.txSvc.IsSponsoredRuleChange(req.TxXdr) {
 		slog.Warn("bundler policy rejected invocation", "userID", userID, "network", network, "err", err)
 		httpx.Fail(c, http.StatusBadRequest, httpx.ErrValidation,
 			"this contract is not eligible for bundler-paid submission")

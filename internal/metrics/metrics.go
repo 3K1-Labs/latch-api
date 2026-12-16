@@ -84,4 +84,62 @@ var (
 		},
 		[]string{"outcome"},
 	)
+
+	// Context rules (context-rules fix guide F15).
+
+	// ContextRuleSelectionFailuresTotal counts transactions no rule could
+	// authorize: no_usable_rule, or policy_read when a policy couldn't be read.
+	ContextRuleSelectionFailuresTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "context_rule_selection_failures_total",
+			Help: "Context rule selections that found no usable rule, by reason.",
+		},
+		[]string{"reason"},
+	)
+
+	// ContextRuleContractErrorsTotal counts smart-account contract errors
+	// decoded from simulation. A spike in 3002/3016 means rules are changing
+	// under built transactions.
+	ContextRuleContractErrorsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "context_rule_contract_errors_total",
+			Help: "Smart-account contract errors seen in simulation, by contract error code.",
+		},
+		[]string{"code"},
+	)
+
+	// ContextRuleSyncReindexedTotal and ContextRuleSyncFailuresTotal count
+	// accounts the rule-event sync re-indexed, or failed to (into the retry set).
+	ContextRuleSyncReindexedTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "context_rule_sync_reindexed_total",
+		Help: "Accounts re-indexed by the context rule event sync.",
+	})
+	ContextRuleSyncFailuresTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "context_rule_sync_failures_total",
+		Help: "Account re-indexes that failed during the context rule event sync.",
+	})
+
+	// ContextRuleSyncLastSuccess is when a sweep last completed; alert when
+	// it falls well behind the sweep interval.
+	ContextRuleSyncLastSuccess = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "context_rule_sync_last_success_timestamp_seconds",
+		Help: "Unix time the context rule event sync last completed a sweep.",
+	})
+
+	// ContextRuleScanCapHitsTotal counts rule scans that stopped at the id cap
+	// before finding every live rule: that account's rules are only partly seen.
+	ContextRuleScanCapHitsTotal = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "context_rule_scan_cap_hits_total",
+		Help: "Context rule scans that reached the rule-id cap before finding every live rule.",
+	})
+
+	// SponsoredAdminCallsTotal counts sponsored calls handed to the gasless
+	// service, by contract function.
+	SponsoredAdminCallsTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "sponsored_admin_calls_total",
+			Help: "Sponsored calls submitted through latch-relayer-gasless, by contract function.",
+		},
+		[]string{"function"},
+	)
 )

@@ -265,10 +265,16 @@ func decodeSingleInvocation(envelopeXdrB64 string) (decodedInvocation, error) {
 	if err := xdr.SafeUnmarshalBase64(envelopeXdrB64, &envelope); err != nil {
 		return decodedInvocation{}, fmt.Errorf("decode transaction envelope: %w", err)
 	}
-	if envelope.V1 == nil {
-		return decodedInvocation{}, fmt.Errorf("expected a v1 transaction envelope")
+	// Sponsored transactions come back fee-bumped by the gasless relayer;
+	// the invocation is in the inner transaction.
+	tx := envelope.V1
+	if envelope.Type == xdr.EnvelopeTypeEnvelopeTypeTxFeeBump && envelope.FeeBump != nil {
+		tx = envelope.FeeBump.Tx.InnerTx.V1
 	}
-	ops := envelope.V1.Tx.Operations
+	if tx == nil {
+		return decodedInvocation{}, fmt.Errorf("expected a v1 or fee-bump transaction envelope")
+	}
+	ops := tx.Tx.Operations
 	if len(ops) != 1 {
 		return decodedInvocation{}, fmt.Errorf("expected exactly one operation, got %d", len(ops))
 	}

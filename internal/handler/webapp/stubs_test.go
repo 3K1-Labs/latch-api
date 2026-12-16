@@ -25,6 +25,8 @@ type stubWebauthn struct {
 
 	keyDataHex    string
 	keyDataHexErr error
+	userID        string
+	userIDErr     error
 }
 
 func (s *stubWebauthn) BeginRegistration(_ context.Context, _, _, _ string) (webapp.RegistrationOptions, error) {
@@ -41,6 +43,9 @@ func (s *stubWebauthn) FinishAuthentication(_ context.Context, _ webapp.FinishAu
 }
 func (s *stubWebauthn) GetCredentialKeyDataHex(_ context.Context, _ string) (string, error) {
 	return s.keyDataHex, s.keyDataHexErr
+}
+func (s *stubWebauthn) GetCredentialUserID(_ context.Context, _ string) (string, error) {
+	return s.userID, s.userIDErr
 }
 func (s *stubWebauthn) ListCredentials(_ context.Context, _ string) ([]webapp.CredentialSummary, error) {
 	return s.credentials, s.credentialsErr
@@ -465,9 +470,11 @@ type stubMultisigProposal struct {
 	beginErr      error
 	finishID      string
 	finishErr     error
+	createInput   webapp.CreateProposalInput
 }
 
-func (s *stubMultisigProposal) CreateProposal(_ context.Context, _ string, _ webapp.CreateProposalInput, _ []webapp.CatalogAsset) (webapp.ProposalSummary, error) {
+func (s *stubMultisigProposal) CreateProposal(_ context.Context, _ string, in webapp.CreateProposalInput, _ []webapp.CatalogAsset) (webapp.ProposalSummary, error) {
+	s.createInput = in
 	return s.createResult, s.createErr
 }
 func (s *stubMultisigProposal) ListProposals(_ context.Context, _, _ string) (int, []webapp.ProposalListItem, error) {

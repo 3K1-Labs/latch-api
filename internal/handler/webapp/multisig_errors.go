@@ -37,6 +37,13 @@ func multisigErrorResponse(c *gin.Context, err error) {
 		})
 	case errors.Is(err, webapp.ErrMultisigNoContextRule):
 		webappx.Fail(c, http.StatusConflict, webappx.ErrNoContextRule, err.Error())
+	case errors.Is(err, webapp.ErrMultisigRuleChangeInvalid):
+		webappx.Fail(c, http.StatusBadRequest, webappx.ErrValidation, err.Error())
+	case errors.Is(err, webapp.ErrPolicyNotAvailable):
+		webappx.Fail(c, http.StatusServiceUnavailable, webappx.ErrPolicyNotAvailable, "signer and threshold changes are not available on this deployment")
+	case errors.Is(err, webapp.ErrMultisigMembersNotUpdated):
+		slog.Error("multisig member bookkeeping after execute", "err", err)
+		webappx.Fail(c, http.StatusInternalServerError, webappx.ErrMembersNotUpdated, webapp.ErrMultisigMembersNotUpdated.Error())
 
 	case errors.Is(err, webapp.ErrMultisigDraftNotFound),
 		errors.Is(err, webapp.ErrMultisigAccountNotFound),

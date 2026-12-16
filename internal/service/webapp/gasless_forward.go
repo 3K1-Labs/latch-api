@@ -377,51 +377,41 @@ func forwardSpend(args []xdr.ScVal) (token string, amount *big.Int, ok bool) {
 	}
 }
 
-// resolveSignerRule finds the context rule the signer signs calls on
-// contract against, and whether that rule really lets this signer
-// authorize them. Mirrors BuildSend's rule choice: a passkey identified by
-// keyDataHex must be listed in the rule; other signers take the contract's
-// rule (or Default) and are checked against its signers when known.
-func (s *TransactionService) resolveSignerRule(ctx context.Context, wallet, signerType, signerG, keyDataHex, contract string) (uint32, bool, error) {
-	if signerType == "passkey" && keyDataHex != "" {
-		id, _, ok, err := s.contextRules.FindRuleForSigner(ctx, wallet, s.webauthnVerifierAddress, keyDataHex, contract)
-		return id, ok, err
+// resolveSignerRule finds the rule signer signs a call to fn on contract
+// under (SelectRule). ok is false when no rule lets this signer make the
+// call, or when the signer isn't known at all (delegated without signerG).
+func (s *TransactionService) resolveSignerRule(ctx context.Context, wallet string, signer SignerRef, contract, fn string) (uint32, bool, error) {
+	if signer.Kind == "" {
+		return 0, false, nil
 	}
-	id, discovery, err := s.contextRules.DiscoverContextRule(ctx, wallet, contract)
-	if err != nil || discovery == ContextRuleDiscoveryFallback {
+	id, _, err := s.contextRules.SelectRule(ctx, wallet, signer, contract, fn)
+	if errors.Is(err, ErrNoUsableRule) {
+		return 0, false, nil
+	}
+	if err != nil {
 		return 0, false, err
 	}
-	rule, ok, err := s.contextRules.RuleAtID(ctx, wallet, id)
-	if err != nil || !ok {
-		return 0, false, err
-	}
-	switch signerType {
-	case "delegated":
-		return id, signerG != "" && ruleAuthorizesSigner(rule, signerType, "", signerG), nil
-	case "ed25519":
-		return id, ruleAuthorizesSigner(rule, signerType, s.ed25519VerifierAddress, ""), nil
-	default:
-		return id, ruleAuthorizesSigner(rule, signerType, s.webauthnVerifierAddress, ""), nil
-	}
+	return id, true, nil
 }
 
 // contextRuleIDsPerContext returns one rule id per auth context of entry in
 // pre-order — the order the host hands contexts to __check_auth — using
-// ruleFor on each context's contract. Proven on mainnet for forward():
-// forward → the FeeForwarder's rule, approve/transfer → the token's rule.
-func contextRuleIDsPerContext(entry xdr.SorobanAuthorizationEntry, ruleFor func(contract string) (uint32, error)) ([]uint32, error) {
+// ruleFor on each context's contract and function. Proven on mainnet for
+// forward(): forward → the FeeForwarder's rule, approve/transfer → the
+// token's rule.
+func contextRuleIDsPerContext(entry xdr.SorobanAuthorizationEntry, ruleFor func(contract, fn string) (uint32, error)) ([]uint32, error) {
 	var ids []uint32
 	var walk func(inv xdr.SorobanAuthorizedInvocation) error
 	walk = func(inv xdr.SorobanAuthorizedInvocation) error {
-		contract := ""
+		contract, fn := "", ""
 		if inv.Function.ContractFn != nil {
 			c, err := inv.Function.ContractFn.ContractAddress.String()
 			if err != nil {
 				return fmt.Errorf("decode context contract: %w", err)
 			}
-			contract = c
+			contract, fn = c, string(inv.Function.ContractFn.FunctionName)
 		}
-		id, err := ruleFor(contract)
+		id, err := ruleFor(contract, fn)
 		if err != nil {
 			return err
 		}

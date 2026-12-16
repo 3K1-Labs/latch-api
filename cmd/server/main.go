@@ -33,6 +33,7 @@ import (
 	"github.com/latch/backend/internal/deployment"
 	"github.com/latch/backend/internal/deploynet"
 	"github.com/latch/backend/internal/service"
+	"github.com/latch/backend/internal/service/webapp"
 	"github.com/latch/backend/internal/store"
 )
 
@@ -90,11 +91,15 @@ func main() {
 	// Store layer — wrap the pgx pool with a database/sql adapter for sqlc
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer sqlDB.Close()
-	r, cleanupSvc := newRouter(cfg, pool, sqlDB, redisClient)
+	r, jobs := newRouter(cfg, pool, sqlDB, redisClient)
 
 	// Background retention sweep. Stops when ctx is cancelled on shutdown.
 	if cfg.CleanupEnabled {
-		go runCleanupScheduler(ctx, cleanupSvc, cfg.CleanupInterval)
+		go runCleanupScheduler(ctx, jobs.cleanup, cfg.CleanupInterval)
+	}
+	// Keeps webapp.context_rules in step with on-chain rule events.
+	if cfg.ContextRuleSyncEnabled {
+		go runContextRuleSync(ctx, jobs.contextRuleSync, jobs.multisigReconcile, cfg.ContextRuleSyncInterval)
 	}
 
 	srv := &http.Server{
@@ -151,6 +156,46 @@ func runCleanupScheduler(ctx context.Context, svc *service.CleanupService, inter
 				"wck_bundles", res.WCKBundles,
 				"wallet_memberships", res.WalletMemberships)
 		}
+	}
+}
+
+// runContextRuleSync sweeps rule events every interval until ctx is
+// cancelled, then reconciles multisig signer/threshold changes still waiting
+// on their transaction.
+func runContextRuleSync(ctx context.Context, sync *webapp.ContextRuleSync, multisig *webapp.MultisigProposalService, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runCtx, cancel := context.WithTimeout(ctx, interval)
+			res, err := sync.Run(runCtx)
+			cancel()
+			switch {
+			case err != nil:
+				slog.Error("context rule sync failed", "fromLedger", res.FromLedger, "events", res.Events, "reindexed", res.Reindexed, "err", err)
+			case res.Reindexed > 0 || res.Failed > 0:
+				slog.Info("context rule sync applied", "fromLedger", res.FromLedger, "toLedger", res.ToLedger, "events", res.Events, "reindexed", res.Reindexed, "failed", res.Failed)
+			}
+			if multisig != nil {
+				reconcileMultisig(ctx, multisig, interval)
+			}
+		}
+	}
+}
+
+func reconcileMultisig(ctx context.Context, multisig *webapp.MultisigProposalService, timeout time.Duration) {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	n, err := multisig.ReconcilePendingRuleChanges(runCtx)
+	if err != nil {
+		slog.Error("multisig rule change reconcile failed", "applied", n, "err", err)
+		return
+	}
+	if n > 0 {
+		slog.Info("multisig rule changes reconciled", "applied", n)
 	}
 }
 

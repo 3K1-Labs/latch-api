@@ -278,7 +278,7 @@ func TestResolveAdminBundlerDelegatedAuth_RPCErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 	_, _, err := svc.resolveAdminBundlerDelegatedAuth(context.Background(), testContractAddress(t), 0)
 	require.Error(t, err)
@@ -290,7 +290,7 @@ func TestResolveAdminBundlerDelegatedAuth_RuleNotFound(t *testing.T) {
 	// path — newContextRulesService's variadic wrapper can't express this
 	// directly, so build the fake RPC by hand.
 	rpc := &simulateReadFakeRPC{t: t, responses: []*xdr.ScVal{nil}}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 	bundlerDelegated, g, err := svc.resolveAdminBundlerDelegatedAuth(context.Background(), testContractAddress(t), 0)
 	require.NoError(t, err)

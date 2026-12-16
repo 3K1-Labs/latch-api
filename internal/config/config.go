@@ -3,12 +3,14 @@ package config
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 	"github.com/latch/backend/internal/deploynet"
+	"github.com/stellar/go-stellar-sdk/strkey"
 )
 
 type Config struct {
@@ -199,6 +201,38 @@ type Config struct {
 	// GaslessTimeout bounds one gasless call, including waiting for the
 	// submission's outcome. It stays under the global 30s request timeout.
 	GaslessTimeout time.Duration
+
+	// Policy contract singletons for this deployment's network. They are the
+	// only source of policy addresses: requests name a policy kind, never an
+	// address. Empty means the policy isn't deployed here, and any feature
+	// that needs it answers 503. No defaults on either network.
+	ThresholdPolicyAddress         string
+	WeightedThresholdPolicyAddress string
+	SessionPolicyAddress           string
+	SpendingLimitPolicyAddress     string
+
+	// ContextRuleFeaturesEnabled says this deployment offers sessions,
+	// allowances and multisig signer/threshold changes. On mainnet that
+	// requires their policy addresses; launching without them must be an
+	// explicit CONTEXT_RULE_FEATURES_ENABLED=false.
+	ContextRuleFeaturesEnabled bool
+
+	// ContextRuleSyncEnabled runs the background sweep that keeps
+	// webapp.context_rules in step with on-chain rule events.
+	ContextRuleSyncEnabled bool
+	// ContextRuleSyncInterval is the time between sweeps. It must stay well
+	// inside the RPC's event retention window, or changes are missed until
+	// the next backfill.
+	ContextRuleSyncInterval time.Duration
+
+	// SessionTargetAllowlist is the dApps a session key may be scoped to.
+	// Empty allows any contract that isn't the account or a Latch system
+	// contract; set it on mainnet.
+	SessionTargetAllowlist []string
+	// RuleMinDuration and RuleMaxDuration bound a session's or allowance's
+	// lifetime.
+	RuleMinDuration time.Duration
+	RuleMaxDuration time.Duration
 }
 
 func Load() (*Config, error) {
@@ -288,6 +322,19 @@ func Load() (*Config, error) {
 		GaslessURL:     getEnv("GASLESS_URL", ""),
 		GaslessAPIKey:  getEnv("GASLESS_API_KEY", ""),
 		GaslessTimeout: time.Duration(getEnvInt("GASLESS_TIMEOUT_SEC", 25)) * time.Second,
+
+		ThresholdPolicyAddress:         getEnv("THRESHOLD_POLICY_ADDRESS", ""),
+		WeightedThresholdPolicyAddress: getEnv("WEIGHTED_THRESHOLD_POLICY_ADDRESS", ""),
+		SessionPolicyAddress:           getEnv("SESSION_POLICY_ADDRESS", ""),
+		SpendingLimitPolicyAddress:     getEnv("SPENDING_LIMIT_POLICY_ADDRESS", ""),
+
+		ContextRuleFeaturesEnabled: getEnvBool("CONTEXT_RULE_FEATURES_ENABLED", true),
+		ContextRuleSyncEnabled:     getEnvBool("CONTEXT_RULE_SYNC_ENABLED", true),
+		ContextRuleSyncInterval:    time.Duration(getEnvInt("CONTEXT_RULE_SYNC_INTERVAL_SEC", 60)) * time.Second,
+
+		SessionTargetAllowlist: splitCSV(getEnv("SESSION_TARGET_ALLOWLIST", "")),
+		RuleMinDuration:        time.Duration(getEnvInt("RULE_MIN_DURATION_SEC", 600)) * time.Second,
+		RuleMaxDuration:        time.Duration(getEnvInt("RULE_MAX_DURATION_SEC", 30*24*3600)) * time.Second,
 	}
 
 	var err error
@@ -317,8 +364,44 @@ func Load() (*Config, error) {
 	if err := validateNetwork(cfg); err != nil {
 		return nil, err
 	}
+	if err := validatePolicyAddresses(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.RuleMinDuration <= 0 || cfg.RuleMaxDuration < cfg.RuleMinDuration {
+		return nil, fmt.Errorf("RULE_MIN_DURATION_SEC must be positive and no greater than RULE_MAX_DURATION_SEC")
+	}
+	for _, target := range cfg.SessionTargetAllowlist {
+		if _, err := strkey.Decode(strkey.VersionByteContract, target); err != nil {
+			return nil, fmt.Errorf("SESSION_TARGET_ALLOWLIST entry %q must be a contract (C...) address", target)
+		}
+	}
 
 	return cfg, nil
+}
+
+// validatePolicyAddresses refuses a policy address that isn't a contract, or
+// one shared by two policy kinds: a policy decides authorization, so a typo
+// must stop startup rather than surface later as a rejected transaction.
+func validatePolicyAddresses(cfg *Config) error {
+	seen := map[string]string{}
+	for _, p := range []struct{ key, addr string }{
+		{"THRESHOLD_POLICY_ADDRESS", cfg.ThresholdPolicyAddress},
+		{"WEIGHTED_THRESHOLD_POLICY_ADDRESS", cfg.WeightedThresholdPolicyAddress},
+		{"SESSION_POLICY_ADDRESS", cfg.SessionPolicyAddress},
+		{"SPENDING_LIMIT_POLICY_ADDRESS", cfg.SpendingLimitPolicyAddress},
+	} {
+		if p.addr == "" {
+			continue
+		}
+		if _, err := strkey.Decode(strkey.VersionByteContract, p.addr); err != nil {
+			return fmt.Errorf("%s must be a contract (C...) address", p.key)
+		}
+		if other, dup := seen[p.addr]; dup {
+			return fmt.Errorf("%s and %s are set to the same contract", other, p.key)
+		}
+		seen[p.addr] = p.key
+	}
+	return nil
 }
 
 // requiredMainnetVars must be set explicitly on mainnet, where there are no
@@ -334,6 +417,14 @@ var requiredMainnetVars = []string{
 	"NEXT_PUBLIC_USDC_SAC_ADDRESS",
 }
 
+// requiredMainnetPolicyVars must also be set on mainnet while
+// ContextRuleFeaturesEnabled, so those features never start silently off.
+var requiredMainnetPolicyVars = []string{
+	"SESSION_POLICY_ADDRESS",
+	"SPENDING_LIMIT_POLICY_ADDRESS",
+	"THRESHOLD_POLICY_ADDRESS",
+}
+
 func validateNetwork(cfg *Config) error {
 	if cfg.Network != deploynet.Testnet && cfg.Network != deploynet.Mainnet {
 		return fmt.Errorf(`STELLAR_NETWORK must be "testnet" or "mainnet": each deployment serves exactly one network`)
@@ -343,7 +434,11 @@ func validateNetwork(cfg *Config) error {
 	}
 	if cfg.Network == deploynet.Mainnet {
 		var missing []string
-		for _, key := range requiredMainnetVars {
+		required := requiredMainnetVars
+		if cfg.ContextRuleFeaturesEnabled {
+			required = append(slices.Clone(required), requiredMainnetPolicyVars...)
+		}
+		for _, key := range required {
 			if os.Getenv(key) == "" {
 				missing = append(missing, key)
 			}

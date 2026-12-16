@@ -93,6 +93,9 @@ type buildSendRequest struct {
 	// its own dedicated rule; see webapp.TransactionService.AddSigner).
 	// Optional and ignored for accounts with no backup signer.
 	KeyDataHex string `json:"keyDataHex,omitempty"`
+	// PublicKeyHex is an ed25519 signer's public key, so the send signs under
+	// that exact key's rule. Optional.
+	PublicKeyHex string `json:"publicKeyHex,omitempty"`
 }
 
 func assetCatalogConfig(cfg *config.Config) webapp.AssetCatalogConfig {
@@ -146,6 +149,7 @@ func (h *TransactionHandler) BuildSend(c *gin.Context) {
 		Recipient:           req.Recipient,
 		Amount:              string(req.Amount),
 		KeyDataHex:          req.KeyDataHex,
+		PublicKeyHex:        req.PublicKeyHex,
 	}, catalog)
 	if err != nil {
 		if failGasless(c, err) {
@@ -465,6 +469,10 @@ func (h *TransactionHandler) SetupSendRules(c *gin.Context) {
 			webappx.Fail(c, http.StatusConflict, webappx.ErrSignerRuleNotFound, err.Error())
 			return
 		}
+		if errors.Is(err, webapp.ErrNoDefaultRule) {
+			webappx.Fail(c, http.StatusUnprocessableEntity, webappx.ErrNoDefaultRule, err.Error())
+			return
+		}
 		slog.Error("build setup-send-rules transaction", "smartAccountAddress", req.SmartAccountAddress, "network", req.Network, "err", err)
 		webappx.Fail(c, http.StatusBadRequest, webappx.ErrInternal, "failed to build setup transaction")
 		return
@@ -557,6 +565,10 @@ func (h *TransactionHandler) SetupSwapRules(c *gin.Context) {
 			webappx.Fail(c, http.StatusConflict, webappx.ErrSignerRuleNotFound, err.Error())
 			return
 		}
+		if errors.Is(err, webapp.ErrNoDefaultRule) {
+			webappx.Fail(c, http.StatusUnprocessableEntity, webappx.ErrNoDefaultRule, err.Error())
+			return
+		}
 		slog.Error("build setup-swap-rules transaction", "smartAccountAddress", req.SmartAccountAddress, "network", network, "err", err)
 		webappx.Fail(c, http.StatusBadRequest, webappx.ErrInternal, "failed to build swap setup transaction")
 		return
@@ -624,6 +636,10 @@ func (h *TransactionHandler) BuildCounter(c *gin.Context) {
 		SignerG:             req.SignerG,
 	})
 	if err != nil {
+		// No usable rule is the caller's account state, not a server fault.
+		if failGasless(c, err) {
+			return
+		}
 		slog.Error("build counter transaction", "smartAccountAddress", req.SmartAccountAddress, "err", err)
 		webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "failed to build transaction")
 		return
@@ -673,6 +689,10 @@ func (h *TransactionHandler) BuildDelegatedCounter(c *gin.Context) {
 		GAddress:            req.GAddress,
 	})
 	if err != nil {
+		// No usable rule is the caller's account state, not a server fault.
+		if failGasless(c, err) {
+			return
+		}
 		slog.Error("build delegated counter transaction", "smartAccountAddress", req.SmartAccountAddress, "err", err)
 		webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "failed to build transaction")
 		return

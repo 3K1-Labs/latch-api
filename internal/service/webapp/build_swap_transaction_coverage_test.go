@@ -116,7 +116,7 @@ func TestBuildSwap_DiscoverDefaultContextRuleErr(t *testing.T) {
 			return nil, errors.New("rpc down")
 		},
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.BuildSwap(context.Background(), BuildSwapInput{
@@ -145,7 +145,7 @@ func TestBuildSwap_RuleAtIDErr(t *testing.T) {
 		},
 		errAfter: 3,
 	}
-	contextRules := NewContextRulesService(rpc, "https://rpc.example.com")
+	contextRules := NewContextRulesService(rpc, "https://rpc.example.com", nil)
 	svc := newTestTransactionServiceWithContextRules(t, &fakeSorobanRPC{}, contextRules, nil)
 
 	_, err := svc.BuildSwap(context.Background(), BuildSwapInput{

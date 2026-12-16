@@ -188,7 +188,7 @@ func (s *HistoryService) fetchSACEvents(ctx context.Context, p HistoryParams) ([
 				},
 			},
 		},
-		Pagination: eventPagination{Limit: p.Limit},
+		Pagination: EventPagination{Limit: p.Limit},
 	}
 
 	result, err := s.soroban.GetEvents(ctx, p.SorobanRPCURL, params)

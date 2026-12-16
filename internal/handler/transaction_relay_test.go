@@ -18,6 +18,7 @@ import (
 )
 
 type stubTransactionRelay struct {
+	sponsored      bool
 	result         webapp.SubmitResult
 	err            error
 	bundlerAddress string
@@ -27,6 +28,8 @@ type stubTransactionRelay struct {
 }
 
 func (s *stubTransactionRelay) BundlerAddress() string { return s.bundlerAddress }
+
+func (s *stubTransactionRelay) IsSponsoredRuleChange(string) bool { return s.sponsored }
 
 func (s *stubTransactionRelay) SubmitBatchAuthEntries(_ context.Context, txXdrB64 string, entries []xdr.SorobanAuthorizationEntry) (webapp.SubmitResult, error) {
 	s.calls++
@@ -213,6 +216,21 @@ func TestTransactionRelay_PolicyRejectionBlocksSubmit(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Zero(t, svc.calls, "the bundler must not pay for a disallowed contract")
 	assert.Contains(t, w.Body.String(), "not eligible")
+}
+
+// F13: with the allowlist on, a sponsored rule change (e.g. an allowance
+// limit update on the spending-limit policy, which no allowlist names) is
+// still submitted.
+func TestTransactionRelay_AllowlistExemptsRuleChanges(t *testing.T) {
+	svc := &stubTransactionRelay{sponsored: true, result: webapp.SubmitResult{Hash: "h", Status: "SUCCESS"}}
+	policy := &stubBundlerPolicy{err: service.ErrContractNotAllowed}
+	r := newRelayRouterWithPolicy(t, svc, policy)
+
+	body := `{"tx_xdr":"AAAA","auth_entries":["` + validAuthEntryB64(t) + `"]}`
+	w := postRawJSON(t, r, "/transaction/submit", body)
+
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, 1, svc.calls)
 }
 
 func TestTransactionRelay_RecordsNotification(t *testing.T) {

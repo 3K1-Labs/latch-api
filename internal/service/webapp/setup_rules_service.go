@@ -179,7 +179,7 @@ func (s *TransactionService) SetupSendRules(ctx context.Context, in SetupSendRul
 		// R5). A Default rule listing this key already covers any asset, so
 		// a backup signer needs no per-asset rule at all.
 		if in.SignerType == "passkey" && in.KeyDataHex != "" {
-			_, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, verifierAddress, in.KeyDataHex, asset.ContractID)
+			_, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, externalSignerRef(verifierAddress, in.KeyDataHex), asset.ContractID)
 			if err != nil {
 				return SetupSendRulesResult{}, fmt.Errorf("find rule for signer for %s: %w", asset.AssetID, err)
 			}
@@ -189,19 +189,14 @@ func (s *TransactionService) SetupSendRules(ctx context.Context, in SetupSendRul
 			continue
 		}
 
-		id, discovery, err := s.contextRules.DiscoverContextRule(ctx, in.SmartAccountAddress, asset.ContractID)
-		if err != nil {
-			return SetupSendRulesResult{}, fmt.Errorf("discover context rule for %s: %w", asset.AssetID, err)
+		// Configured means this signer already has its own rule for the
+		// asset that lets it call transfer. A session or allowance key's
+		// rule on the same asset doesn't count.
+		_, discovery, err := s.contextRules.SelectRule(ctx, in.SmartAccountAddress, setupSignerRef(in.SignerType, verifierAddress, in.KeyDataHex, in.PublicKeyHex, in.GAddress), asset.ContractID, "transfer")
+		if err != nil && !errors.Is(err, ErrNoUsableRule) {
+			return SetupSendRulesResult{}, fmt.Errorf("select context rule for %s: %w", asset.AssetID, err)
 		}
-		if discovery != ContextRuleDiscoveryMatched {
-			missingAssets = append(missingAssets, asset)
-			continue
-		}
-		rule, ok, err := s.contextRules.RuleAtID(ctx, in.SmartAccountAddress, id)
-		if err != nil {
-			return SetupSendRulesResult{}, fmt.Errorf("fetch context rule %d for %s: %w", id, asset.AssetID, err)
-		}
-		if !ok || !ruleAuthorizesSigner(rule, in.SignerType, verifierAddress, in.GAddress) {
+		if err != nil || discovery != ContextRuleDiscoveryMatched {
 			missingAssets = append(missingAssets, asset)
 		}
 	}
@@ -236,6 +231,9 @@ func (s *TransactionService) SetupSendRules(ctx context.Context, in SetupSendRul
 		contextType, scString(ruleName), scVoid(), signersVec, scMap())
 
 	contextRuleID, _, err := s.contextRules.DiscoverDefaultContextRule(ctx, in.SmartAccountAddress)
+	if errors.Is(err, ErrNoUsableRule) {
+		return SetupSendRulesResult{}, ErrNoDefaultRule
+	}
 	if err != nil {
 		return SetupSendRulesResult{}, fmt.Errorf("discover default context rule: %w", err)
 	}
@@ -373,6 +371,9 @@ func (s *TransactionService) SetupSwapRules(ctx context.Context, in SetupSwapRul
 	}
 
 	contextRuleID, _, err := s.contextRules.DiscoverDefaultContextRule(ctx, in.SmartAccountAddress)
+	if errors.Is(err, ErrNoUsableRule) {
+		return SetupSwapRulesResult{}, ErrNoDefaultRule
+	}
 	if err != nil {
 		return SetupSwapRulesResult{}, fmt.Errorf("discover default context rule: %w", err)
 	}
@@ -381,43 +382,43 @@ func (s *TransactionService) SetupSwapRules(ctx context.Context, in SetupSwapRul
 		return SetupSwapRulesResult{}, fmt.Errorf("fetch default context rule: %w", err)
 	}
 
-	// A passkey that identifies its key is checked by an exact-key match
-	// against every rule on the account, not just rule 0 — a backup signer's
-	// own dedicated rule (see AddSigner) already authorizes swaps and must
-	// be recognized here, or this endpoint would try to add_signer the
-	// backup key onto rule 0 too (LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md R6).
-	if signerType == "passkey" && in.KeyDataHex != "" {
-		ruleID, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, verifierAddress, in.KeyDataHex, "")
-		if err != nil {
-			return SetupSwapRulesResult{}, fmt.Errorf("find rule for signer: %w", err)
-		}
-		if ok {
-			return SetupSwapRulesResult{
-				AlreadyConfigured: true,
-				Message:           "Default context rule already has your signer for swaps.",
-				RouterContractID:  routerID,
-				ContextRuleID:     ruleID,
-			}, nil
-		}
-		// No rule lists this exact key. Refuse if rule 0 already has a
-		// *different* passkey signer — never add_signer this key alongside
-		// it (the shared-rule 2-of-2 bug AddSigner's own dedicated-rule
-		// design exists to avoid). A rule with no External signer at all yet
-		// (a fresh solo account, or a bundler-delegated-admin-only account
-		// gaining its first real passkey) is safe to fall through to the
-		// build below, exactly as before backup signers existed.
-		if ruleOK && ruleHasExternalSigner(defaultRule) {
-			return SetupSwapRulesResult{}, ErrSignerRuleNotFound
-		}
+	// Every signer type is checked by an exact match against every Default
+	// rule on the account, not just rule 0 — a backup signer's own dedicated
+	// rule (see AddSigner) already authorizes swaps and must be recognized
+	// here, or this endpoint would try to add_signer the backup key onto
+	// rule 0 too (LATCH_BACKEND_BACKUP_SIGNER_SUBMIT.md R6). The match is on
+	// the exact key, so a different ed25519 key sharing the verifier is not
+	// mistaken for this one.
+	var signer SignerRef
+	switch signerType {
+	case "passkey":
+		signer = externalSignerRef(verifierAddress, in.KeyDataHex)
+	case "ed25519":
+		signer = externalSignerRef(verifierAddress, in.PublicKeyHex)
+	default:
+		signer = delegatedSignerRef(in.GAddress)
 	}
-
-	if ruleOK && ruleAuthorizesSigner(defaultRule, signerType, verifierAddress, in.GAddress) {
+	ruleID, _, ok, err := s.contextRules.FindRuleForSigner(ctx, in.SmartAccountAddress, signer, "")
+	if err != nil {
+		return SetupSwapRulesResult{}, fmt.Errorf("find rule for signer: %w", err)
+	}
+	if ok {
 		return SetupSwapRulesResult{
 			AlreadyConfigured: true,
 			Message:           "Default context rule already has your signer for swaps.",
 			RouterContractID:  routerID,
-			ContextRuleID:     contextRuleID,
+			ContextRuleID:     ruleID,
 		}, nil
+	}
+	// No rule lists this signer. Refuse if the Default rule has any signer
+	// other than the bundler's delegated admin key: a Default rule with no
+	// policy needs every one of its signers, so adding this one would turn a
+	// 1-of-1 wallet into N-of-N and hand the new signer full admin control
+	// (the shared-rule bug AddSigner's dedicated-rule design exists to
+	// avoid). Only a bundler-delegated-admin-only account gaining its first
+	// real owner may fall through to the add_signer build below.
+	if ruleOK && !onlyBundlerSigners(defaultRule, bundlerG) {
+		return SetupSwapRulesResult{}, ErrSignerRuleNotFound
 	}
 
 	var signerScVal xdr.ScVal
@@ -479,39 +480,40 @@ func (s *TransactionService) SetupSwapRules(ctx context.Context, in SetupSwapRul
 	}, nil
 }
 
-// ruleAuthorizesSigner reports whether rule already authorizes signerType's
-// signer: a matching Delegated(gAddress) for delegated, or any External
-// signer (optionally matching verifierAddress) for passkey/ed25519. Used by
-// both setup-send-rules and setup-swap-rules to detect "this signer is
-// already configured" before creating a duplicate rule/signer entry. Ports
-// the combined effect of setup-swap-rules/route.ts's
-// ruleHasDelegatedSigner/ruleHasExternalPasskey/contextRuleSignersMatchSetup
-// pre-checks.
-func ruleAuthorizesSigner(rule ContextRuleSummary, signerType, verifierAddress, gAddress string) bool {
-	if signerType == "delegated" {
-		for _, sg := range rule.Signers {
-			if sg.Kind == "Delegated" && sg.GAddress == gAddress {
-				return true
-			}
+// setupSignerRef identifies the signer a setup call configures: its exact key
+// when known, else (a passkey without keyDataHex) its verifier.
+func setupSignerRef(signerType, verifierAddress, keyDataHex, publicKeyHex, gAddress string) SignerRef {
+	switch signerType {
+	case "delegated":
+		return delegatedSignerRef(gAddress)
+	case "ed25519":
+		if publicKeyHex != "" {
+			return externalSignerRef(verifierAddress, publicKeyHex)
 		}
-		return false
+	case "passkey":
+		if keyDataHex != "" {
+			return externalSignerRef(verifierAddress, keyDataHex)
+		}
 	}
+	return verifierSignerRef(verifierAddress)
+}
+
+// onlyBundlerSigners reports whether every signer on rule is the bundler's
+// delegated admin key: a fresh account no owner has claimed yet.
+func onlyBundlerSigners(rule ContextRuleSummary, bundlerG string) bool {
 	for _, sg := range rule.Signers {
-		if sg.Kind != "External" {
-			continue
-		}
-		if verifierAddress == "" || sg.VerifierAddress == verifierAddress {
-			return true
+		if sg.Kind != "Delegated" || sg.GAddress != bundlerG {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // ── backup passkey signers (add-signer / remove-signer) ────────────────────
 
-// ErrNoDefaultRule is returned when DiscoverDefaultContextRule falls back
-// (no Default rule actually found) rather than matching one — add/remove
-// signer must not build against a rule id that doesn't exist.
+// ErrNoDefaultRule is returned when the account has no usable Default rule:
+// setup and signer changes must not build against a rule id that doesn't
+// authorize them.
 var ErrNoDefaultRule = errors.New("no default context rule found for this smart account")
 
 // ErrLastSigner is returned by RemoveSigner when the Default rule would be
@@ -691,12 +693,12 @@ type RemoveSignerResult struct {
 // signer, so the original passkey is always the one available to authorize
 // a removal.
 func (s *TransactionService) RemoveSigner(ctx context.Context, in RemoveSignerInput) (RemoveSignerResult, error) {
-	authRuleID, discovery, err := s.contextRules.DiscoverDefaultContextRule(ctx, in.SmartAccountAddress)
+	authRuleID, _, err := s.contextRules.DiscoverDefaultContextRule(ctx, in.SmartAccountAddress)
+	if errors.Is(err, ErrNoUsableRule) {
+		return RemoveSignerResult{}, ErrNoDefaultRule
+	}
 	if err != nil {
 		return RemoveSignerResult{}, fmt.Errorf("discover default context rule: %w", err)
-	}
-	if discovery != ContextRuleDiscoveryDefault {
-		return RemoveSignerResult{}, ErrNoDefaultRule
 	}
 	if in.ContextRuleID == authRuleID {
 		// Structural guard: this endpoint only ever removes a *backup*

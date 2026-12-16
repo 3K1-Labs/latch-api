@@ -98,4 +98,31 @@ const (
 	// when the notification doesn't exist, is already read, or doesn't
 	// belong to the caller.
 	ErrNotificationNotFound ErrorCode = "notification_not_found"
+	// ErrPolicyNotAvailable: the policy contract this needs is not configured on this deployment.
+	ErrPolicyNotAvailable ErrorCode = "policy_not_available"
+	// ErrNoUsableRule: the caller's signer is not the sole signer of a live admin rule.
+	ErrNoUsableRule ErrorCode = "no_usable_rule"
+	// ErrContextRuleNotFound: the context rule is not live on the account.
+	ErrContextRuleNotFound ErrorCode = "context_rule_not_found"
+	// ErrRuleNotManageable: the rule is not the kind this endpoint changes.
+	ErrRuleNotManageable ErrorCode = "rule_not_manageable"
+	// ErrTargetNotAllowed: a rule may not target this contract.
+	ErrTargetNotAllowed ErrorCode = "target_not_allowed"
+	// ErrRuleExpiryInvalid: the requested rule lifetime is outside the allowed range.
+	ErrRuleExpiryInvalid ErrorCode = "rule_expiry_invalid"
+	// ErrRuleExists: a rule for this key and contract already exists with different settings.
+	ErrRuleExists ErrorCode = "rule_exists"
+	// ErrRuleIndexFailed: the change landed on chain but recording it failed; retry the confirm call.
+	ErrRuleIndexFailed ErrorCode = "rule_index_failed"
+	// ErrKeyMustPayOwnFees: the transaction is authorized by a session or allowance key, which Latch does not pay for.
+	ErrKeyMustPayOwnFees ErrorCode = "key_must_pay_own_fees"
+	// ErrRulesChanged: the account's rules changed since the transaction was built; rebuild it.
+	ErrRulesChanged ErrorCode = "rules_changed"
+	// ErrRuleLimitReached: the account holds the most rules, signers or policies its contract allows.
+	ErrRuleLimitReached ErrorCode = "rule_limit_reached"
+	// ErrRuleChangePending: the same rule was just built and may still be landing; confirm it or wait.
+	ErrRuleChangePending ErrorCode = "rule_change_pending"
+	// ErrMembersNotUpdated: an executed signer or threshold change landed on
+	// chain but the member list wasn't updated to match.
+	ErrMembersNotUpdated ErrorCode = "members_not_updated"
 )

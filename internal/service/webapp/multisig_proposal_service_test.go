@@ -18,7 +18,7 @@ import (
 
 var multisigAccountColumns = []string{"id", "user_id", "smart_account_address", "threshold", "account_salt_hex", "created_at"}
 
-var multisigProposalColumns = []string{"id", "multisig_account_id", "created_by_user_id", "target_contract_id", "operation_kind", "operation_params_json", "tx_xdr", "auth_entries_xdr_json", "smart_account_auth_entry_index", "context_rule_id", "auth_digest_hex", "signature_payload_hex", "valid_until_ledger", "status", "executed_tx_hash", "created_at"}
+var multisigProposalColumns = []string{"id", "multisig_account_id", "created_by_user_id", "target_contract_id", "operation_kind", "operation_params_json", "tx_xdr", "auth_entries_xdr_json", "smart_account_auth_entry_index", "context_rule_id", "auth_digest_hex", "signature_payload_hex", "valid_until_ledger", "status", "executed_tx_hash", "created_at", "members_pending", "members_pending_at"}
 
 var multisigMemberColumns = []string{"id", "multisig_account_id", "member_type", "label", "key_data_hex", "credential_id", "g_address", "created_at", "user_id"}
 
@@ -219,7 +219,7 @@ func TestGetProposal_Success(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "CTARGET", "counter_increment", "{}", "txxdr", `["AAAA"]`, 0, 1, "digest", "payload", 1000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "CTARGET", "counter_increment", "{}", "txxdr", `["AAAA"]`, 0, 1, "digest", "payload", 1000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -255,7 +255,7 @@ func TestApproveWebauthn(t *testing.T) {
 		svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000))
+				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -271,7 +271,7 @@ func TestApproveWebauthn(t *testing.T) {
 		svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000))
+				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -285,7 +285,7 @@ func TestApproveWebauthn(t *testing.T) {
 		svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "executed", "hash", 1000))
+				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "executed", "hash", 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 
@@ -299,7 +299,7 @@ func TestApproveWebauthn(t *testing.T) {
 		callerID := uuid.New()
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000))
+				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, creatorID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -320,7 +320,7 @@ func TestApproveWebauthn(t *testing.T) {
 		otherMemberUserID := uuid.New()
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000))
+				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, creatorID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -343,7 +343,7 @@ func TestApproveDelegatedFinish_NotStarted(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -369,7 +369,7 @@ func TestExecuteProposal_ThresholdNotMet(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, soroban, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 100000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 100000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_approvals").
@@ -403,7 +403,7 @@ func TestExecuteProposal_Success(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, soroban, nil, nil, submitter)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", authEntriesJSON, 0, 1, "d", "p", 100000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", authEntriesJSON, 0, 1, "d", "p", 100000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, smartAccountAddr, 1, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_approvals").
@@ -463,7 +463,7 @@ func TestRefreshProposal_Success(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, soroban, contextRules, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, targetContract, "counter_increment", "{}", "tx", "[]", 0, 1, "olddigest", "oldpayload", 100, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, targetContract, "counter_increment", "{}", "tx", "[]", 0, 1, "olddigest", "oldpayload", 100, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, smartAccountAddr, 2, "aabb", 1000))
 	mock.ExpectExec("DELETE FROM webapp.multisig_approvals").WillReturnResult(sqlmock.NewResult(0, 2))
@@ -484,7 +484,7 @@ func TestRefreshProposal_NotPending(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "executed", "hash", 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "executed", "hash", 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, testContractAddress(t), 2, "aabb", 1000))
 
@@ -514,7 +514,7 @@ func TestApproveDelegatedBegin_Success(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, soroban, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", authEntriesJSON, 0, 3, "d", "p", 100000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", authEntriesJSON, 0, 3, "d", "p", 100000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, smartAccountAddr, 2, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
@@ -550,7 +550,7 @@ func TestApproveDelegatedFinish_Success(t *testing.T) {
 	svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 3, "d", "p", 100000, "pending", nil, 1000))
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 3, "d", "p", 100000, "pending", nil, 1000, false, nil))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, smartAccountAddr, 2, "aabb", 1000))
 	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
