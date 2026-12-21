@@ -81,6 +81,14 @@ type GaslessRecord struct {
 	TxHash       string `json:"tx_hash"`
 	ErrorCode    string `json:"error_code"`
 	ErrorMessage string `json:"error_message"`
+	// UserFee is what the user paid, in forward mode only.
+	UserFee *GaslessUserFee `json:"user_fee"`
+}
+
+// GaslessUserFee is the fee one forward() charged its user.
+type GaslessUserFee struct {
+	Symbol string `json:"symbol"`
+	Amount int64  `json:"amount"` // token units, 7 decimals
 }
 
 // GaslessError is a refusal from the gasless service, by its error code.

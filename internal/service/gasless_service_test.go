@@ -149,3 +149,15 @@ func TestGaslessService_TransportError(t *testing.T) {
 	_, err := s.Submit(context.Background(), testSubmission)
 	assert.ErrorIs(t, err, ErrGaslessUnavailable)
 }
+
+// The relayer's own JSON, not our struct re-encoded: the fee a user paid is
+// what forward-fee monitoring reads.
+func TestGaslessService_SubmitDecodesUserFee(t *testing.T) {
+	s := newTestGasless(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"request_id":"r","status":"success","tx_hash":"h","fee_charged_stroops":41000,"user_fee":{"token":"CTOKEN","symbol":"XLM","amount":51250}}`))
+	}, 5*time.Second)
+
+	rec, err := s.Submit(context.Background(), testSubmission)
+	require.NoError(t, err)
+	assert.Equal(t, &GaslessUserFee{Symbol: "XLM", Amount: 51_250}, rec.UserFee)
+}
