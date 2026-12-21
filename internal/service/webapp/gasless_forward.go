@@ -48,6 +48,13 @@ const (
 	// asking for a quote. Over-estimating only raises the cap the user
 	// signs; the relayer charges the real cost.
 	forwardResourceFactor = 2
+	// forwardAuthOverheadStroops is added on top: the plain action is
+	// simulated in recording mode, which skips the wallet's __check_auth
+	// (signature verifier and policy calls) that the relayer's enforced
+	// simulation pays for. That cost doesn't scale with the action, so a
+	// cheap transfer under the factor alone came out short on mainnet
+	// (needs 320405, quoted 303119).
+	forwardAuthOverheadStroops = 150_000
 	// forwardExpiryLedgers is how long the signed fee terms stay valid
 	// (~10 min): past signing and submission.
 	forwardExpiryLedgers = 120
@@ -113,7 +120,7 @@ func (s *TransactionService) planForward(ctx context.Context, wallet string, tar
 	var chosen *service.GaslessQuote
 	var quoteErr error
 	for _, t := range tokens {
-		q, err := s.gasless.Quote(ctx, t.Contract, forwardResourceFactor*resourceFee)
+		q, err := s.gasless.Quote(ctx, t.Contract, forwardResourceFactor*resourceFee+forwardAuthOverheadStroops)
 		if err != nil {
 			quoteErr = err // e.g. no XLM/USD price for USDC: try the next token
 			slog.Warn("gasless forward: fee token quote failed", "token", t.Symbol, "err", err)
