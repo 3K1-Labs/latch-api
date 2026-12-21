@@ -62,6 +62,11 @@ const (
 	// planning a wrap (fee-token config, quotes, balances, simulation), so
 	// together they can't eat the request's 30s budget (#98 review).
 	forwardPlanBudget = 12 * time.Second
+	// feeTightPercent is the charged share of the signed maximum above which
+	// a landed forward() logs a warning. The relayer first checks a
+	// record-mode estimate, ~40% above what it charges, so refusals start
+	// well before the charge itself reaches the maximum.
+	feeTightPercent = 60
 )
 
 // gaslessClient is what TransactionService needs from
@@ -111,10 +116,6 @@ func (s *TransactionService) planForward(ctx context.Context, wallet string, tar
 		return forwardWrap{}, fmt.Errorf("latest ledger: %w", err)
 	}
 	expiration := uint32(latest) + forwardExpiryLedgers //nolint:gosec // ledger sequence numbers fit in u32
-	targetContract, err := target.ContractAddress.String()
-	if err != nil {
-		return forwardWrap{}, fmt.Errorf("resolve target contract: %w", err)
-	}
 
 	tokens := append([]service.GaslessFeeToken(nil), cfg.FeeTokens...)
 	for i, t := range tokens {
@@ -148,7 +149,6 @@ func (s *TransactionService) planForward(ctx context.Context, wallet string, tar
 			slog.Warn("gasless forward: fee token quote failed", "token", t.Symbol, "err", err)
 			continue
 		}
-		q.MaxFeeAmount = s.raiseToFeeFloor(ctx, feeFloorKey(wallet, t.Contract, targetContract, string(target.FunctionName)), q.MaxFeeAmount)
 		if spare.Cmp(big.NewInt(q.MaxFeeAmount)) >= 0 {
 			chosen = &q
 			break
@@ -319,7 +319,6 @@ func (s *TransactionService) submitForward(ctx context.Context, wallet string, f
 	if err == nil || !errors.Is(err, service.ErrGaslessRefused) {
 		return res, err
 	}
-	s.rememberFeeFloor(ctx, wallet, fn, err)
 	short, berr := s.forwardBalanceShort(ctx, wallet, fn)
 	if berr != nil {
 		slog.Warn("gasless forward: re-check fee balance after refusal", "wallet", wallet, "err", berr)
@@ -328,6 +327,22 @@ func (s *TransactionService) submitForward(ctx context.Context, wallet string, f
 		return SubmitResult{}, fmt.Errorf("%w (%v)", ErrInsufficientFeeBalance, err)
 	}
 	return SubmitResult{}, fmt.Errorf("%w (%v)", ErrFeeQuoteStale, err)
+}
+
+// logForwardFee records the charged fee against the signed maximum, warning
+// while there is still room so the estimate can be fixed before sends fail.
+func logForwardFee(wallet string, fn xdr.HostFunction, rec service.GaslessRecord) {
+	maxFee, ok := fn.MustInvokeContract().Args[2].GetI128()
+	if !ok || maxFee.Hi != 0 || maxFee.Lo == 0 || rec.UserFee == nil {
+		return
+	}
+	percent := float64(rec.UserFee.Amount) / float64(maxFee.Lo) * 100
+	log := slog.Info
+	if percent >= feeTightPercent {
+		log = slog.Warn
+	}
+	log("gasless forward: fee charged", "wallet", wallet, "token", rec.UserFee.Symbol,
+		"charged", rec.UserFee.Amount, "max", uint64(maxFee.Lo), "percentOfMax", int(percent), "tx", rec.TxHash)
 }
 
 // forwardBalanceShort reports whether wallet's fee-token balance is below

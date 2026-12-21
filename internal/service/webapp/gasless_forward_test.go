@@ -1,9 +1,11 @@
 package webapp
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"math/big"
 	"testing"
@@ -370,6 +372,42 @@ func TestSubmit_ForwardSwapRefusalCountsSwapSpend(t *testing.T) {
 			svc := newForwardService(t, &fakeGasless{err: refused}, rpc, defaultContextRulesService(t))
 			_, err := svc.SubmitAuthEntries(context.Background(), envelope, nil)
 			assert.ErrorIs(t, err, tc.want)
+		})
+	}
+}
+
+func TestLogForwardFee(t *testing.T) {
+	wallet := testContractAddress(t)
+	hf, err := forwardHostFunction(testFeeForwarder, fwdXLMSAC, 100_000, 1120, transferArgs(t, fwdXLMSAC, wallet, wallet, 1), wallet, testExecutor)
+	require.NoError(t, err)
+	envelope := forwardEnvelope(t, hf)
+
+	for _, tc := range []struct {
+		name string
+		fee  *service.GaslessUserFee
+		want string
+	}{
+		{"comfortable", &service.GaslessUserFee{Symbol: "XLM", Amount: 59_999}, "level=INFO"},
+		{"tight", &service.GaslessUserFee{Symbol: "XLM", Amount: 60_000}, "level=WARN"},
+		{"relayer reported no fee", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			g := gaslessSuccess("h")
+			g.rec.UserFee = tc.fee
+			svc := newForwardService(t, g, withForwardRPC(t, &fakeSorobanRPC{}), defaultContextRulesService(t))
+			_, err := svc.SubmitAuthEntries(context.Background(), envelope, nil)
+			require.NoError(t, err)
+			if tc.want == "" {
+				assert.NotContains(t, buf.String(), "fee charged")
+				return
+			}
+			assert.Contains(t, buf.String(), tc.want)
+			assert.Contains(t, buf.String(), "fee charged")
 		})
 	}
 }
