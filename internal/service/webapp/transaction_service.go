@@ -75,9 +75,11 @@ type TransactionService struct {
 	// gasless submits the calls Latch sponsors (setup rules, signer changes)
 	// and the user-paid ones wrapped in forward() (sends, swaps).
 	gasless gaslessClient
+	// feeFloors may be nil: a refused fee is then not remembered.
+	feeFloors feeFloorStore
 }
 
-func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient) *TransactionService {
+func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextRules *ContextRulesService, rpcURL, networkPassphrase, webauthnVerifierAddress, ed25519VerifierAddress, counterContractAddress string, gasless gaslessClient, feeFloors feeFloorStore) *TransactionService {
 	return &TransactionService{
 		soroban:                 soroban,
 		bundler:                 bundler,
@@ -88,6 +90,7 @@ func NewTransactionService(soroban sorobanRPC, bundler *BundlerService, contextR
 		ed25519VerifierAddress:  ed25519VerifierAddress,
 		counterContractAddress:  counterContractAddress,
 		gasless:                 gasless,
+		feeFloors:               feeFloors,
 	}
 }
 

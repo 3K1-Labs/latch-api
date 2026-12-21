@@ -118,5 +118,8 @@ func submitGasless(ctx context.Context, gasless gaslessSubmitter, mode, wallet s
 	if err != nil {
 		return SubmitResult{}, fmt.Errorf("gasless submit %s: %w", reqID, err)
 	}
+	if mode == service.GaslessModeForward {
+		logForwardFee(wallet, fn, rec)
+	}
 	return SubmitResult{Hash: rec.TxHash, Status: service.RPCStatusSuccess}, nil
 }
