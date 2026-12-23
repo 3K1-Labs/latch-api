@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/latch/backend/internal/service/webapp"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func sampleSerializedDraft() webapp.SerializedDraft {
@@ -231,4 +232,47 @@ func TestMultisigDraftsDeleteMember_Success(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestMultisigDraftsDeploy_NoBodyMeansNoExpectation(t *testing.T) {
+	stub := &stubMultisigDraft{deployAddress: "CADDRESS", draft: sampleSerializedDraft()}
+	h := NewMultisigDraftsHandler(stub)
+	r := gin.New()
+	r.POST("/multisig/drafts/:id/deploy", h.Deploy)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, withSessionUserID(httptest.NewRequest(http.MethodPost, "/multisig/drafts/draft-1/deploy", nil), "user-1"))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Nil(t, stub.gotDeployExpected)
+}
+
+func TestMultisigDraftsDeploy_PassesTheReviewedConfig(t *testing.T) {
+	stub := &stubMultisigDraft{deployAddress: "CADDRESS", draft: sampleSerializedDraft()}
+	h := NewMultisigDraftsHandler(stub)
+	r := gin.New()
+	r.POST("/multisig/drafts/:id/deploy", h.Deploy)
+
+	body := postJSONBody(map[string]any{"expectedMemberIds": []string{"m1", "m2"}, "expectedThreshold": 2})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, withSessionUserID(httptest.NewRequest(http.MethodPost, "/multisig/drafts/draft-1/deploy", body), "user-1"))
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, stub.gotDeployExpected)
+	assert.Equal(t, []string{"m1", "m2"}, stub.gotDeployExpected.MemberIDs)
+	assert.Equal(t, 2, stub.gotDeployExpected.Threshold)
+}
+
+func TestMultisigDraftsDeploy_ConfigChangedIs409(t *testing.T) {
+	stub := &stubMultisigDraft{deployErr: webapp.ErrMultisigConfigChanged}
+	h := NewMultisigDraftsHandler(stub)
+	r := gin.New()
+	r.POST("/multisig/drafts/:id/deploy", h.Deploy)
+
+	body := postJSONBody(map[string]any{"expectedMemberIds": []string{"m1"}, "expectedThreshold": 2})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, withSessionUserID(httptest.NewRequest(http.MethodPost, "/multisig/drafts/draft-1/deploy", body), "user-1"))
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "config_changed")
 }

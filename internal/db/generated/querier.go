@@ -15,6 +15,10 @@ import (
 type Querier interface {
 	BackupExists(ctx context.Context, userID uuid.UUID) (bool, error)
 	CancelCosignRequest(ctx context.Context, id uuid.UUID) error
+	// Moves a draft to 'deploying' so no member can join or be removed while it
+	// deploys. A draft left in 'deploying' by a crash can be claimed again: the
+	// deploy itself is idempotent.
+	ClaimMultisigDraftForDeploy(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	ConsumeSignPayload(ctx context.Context, id string) (WebappSignPayload, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.NullUUID) (int64, error)
 	CountUnreadNotificationsForWallet(ctx context.Context, walletAddress sql.NullString) (int64, error)
@@ -173,6 +177,8 @@ type Querier interface {
 	// account for a re-index through the retry set (attempts start at 0).
 	QueueKnownAccountsForSync(ctx context.Context) (int64, error)
 	RecordContextRuleSyncFailure(ctx context.Context, arg RecordContextRuleSyncFailureParams) (int32, error)
+	// Returns a draft whose deploy failed to 'collecting'.
+	ReleaseMultisigDraftDeploy(ctx context.Context, id uuid.UUID) error
 	// Re-points every member row for a given passkey at the user who just proved
 	// ownership of it in a WebAuthn assertion. This is the same linking rule
 	// RegisterAccount applies, triggered at login where it needs no salt and no
@@ -218,6 +224,8 @@ type Querier interface {
 	UpsertBackup(ctx context.Context, arg UpsertBackupParams) error
 	UpsertClientEncryptedBackup(ctx context.Context, arg UpsertClientEncryptedBackupParams) error
 	UpsertEncryptionKey(ctx context.Context, arg UpsertEncryptionKeyParams) (string, error)
+	// The threshold is refreshed from chain on every register. The salt is never
+	// changed once stored: a later caller can't rewrite it.
 	UpsertMultisigAccount(ctx context.Context, arg UpsertMultisigAccountParams) (uuid.UUID, error)
 	UpsertMultisigApprovalDelegatedBegin(ctx context.Context, arg UpsertMultisigApprovalDelegatedBeginParams) (uuid.UUID, error)
 	UpsertMultisigApprovalWebauthn(ctx context.Context, arg UpsertMultisigApprovalWebauthnParams) (uuid.UUID, error)

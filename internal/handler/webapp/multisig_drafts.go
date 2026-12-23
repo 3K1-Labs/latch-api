@@ -221,7 +221,25 @@ func (h *MultisigDraftsHandler) Predict(c *gin.Context) {
 func (h *MultisigDraftsHandler) Deploy(c *gin.Context) {
 	userID := middleware.SessionUserIDFromContext(c.Request.Context())
 
-	address, alreadyDeployed, draft, err := h.draftSvc.Deploy(c.Request.Context(), c.Param("id"), userID)
+	// The body is optional: older extension versions send none. When sent,
+	// it is what the creator reviewed, and the deploy is refused if the
+	// draft no longer matches (backend guide F4).
+	var req struct {
+		ExpectedMemberIDs []string `json:"expectedMemberIds"`
+		ExpectedThreshold int      `json:"expectedThreshold"`
+	}
+	if c.Request.ContentLength > 0 {
+		if err := c.ShouldBindJSON(&req); err != nil {
+			webappx.Fail(c, http.StatusBadRequest, webappx.ErrValidation, "invalid request body")
+			return
+		}
+	}
+	var expected *webapp.DeployExpectation
+	if req.ExpectedMemberIDs != nil || req.ExpectedThreshold != 0 {
+		expected = &webapp.DeployExpectation{MemberIDs: req.ExpectedMemberIDs, Threshold: req.ExpectedThreshold}
+	}
+
+	address, alreadyDeployed, draft, err := h.draftSvc.Deploy(c.Request.Context(), c.Param("id"), userID, expected)
 	if err != nil {
 		multisigErrorResponse(c, err)
 		return

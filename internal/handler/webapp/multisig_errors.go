@@ -45,6 +45,15 @@ func multisigErrorResponse(c *gin.Context, err error) {
 		slog.Error("multisig member bookkeeping after execute", "err", err)
 		webappx.Fail(c, http.StatusInternalServerError, webappx.ErrMembersNotUpdated, webapp.ErrMultisigMembersNotUpdated.Error())
 
+	case errors.Is(err, webapp.ErrMultisigProposalExpired):
+		webappx.Fail(c, http.StatusConflict, webappx.ErrProposalExpired, err.Error())
+	case errors.Is(err, webapp.ErrMultisigConfigChanged):
+		webappx.Fail(c, http.StatusConflict, webappx.ErrConfigChanged, err.Error())
+	case errors.Is(err, webapp.ErrMultisigOwnerNotProved):
+		webappx.Fail(c, http.StatusForbidden, webappx.ErrSignerNotProved, err.Error())
+	case errors.Is(err, webapp.ErrChainUnavailable):
+		webappx.Fail(c, http.StatusServiceUnavailable, webappx.ErrServiceUnavailable, "the chain could not be read; try again")
+
 	case errors.Is(err, webapp.ErrMultisigDraftNotFound),
 		errors.Is(err, webapp.ErrMultisigAccountNotFound),
 		errors.Is(err, webapp.ErrMultisigProposalNotFound),
@@ -64,6 +73,7 @@ func multisigErrorResponse(c *gin.Context, err error) {
 		errors.Is(err, webapp.ErrMultisigAccountSignerValidation),
 		errors.Is(err, webapp.ErrMultisigApprovalWrongMemberType),
 		errors.Is(err, webapp.ErrDelegatedSignatureInvalid),
+		errors.Is(err, webapp.ErrMultisigApprovalSignatureInvalid),
 		errors.Is(err, webapp.ErrDelegatedSignatureLength):
 		webappx.Fail(c, http.StatusBadRequest, webappx.ErrInternal, err.Error())
 
