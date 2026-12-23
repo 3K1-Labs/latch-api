@@ -150,6 +150,11 @@ func (r *MultisigChainReader) Read(ctx context.Context, account string) (Multisi
 }
 
 func (r *MultisigChainReader) owner(sg ContextRuleSigner) MultisigOwner {
+	return ownerFromSigner(sg, r.webauthnVerifier, r.ed25519Verifier)
+}
+
+// ownerFromSigner gives an on-chain signer its spec signer key and kind.
+func ownerFromSigner(sg ContextRuleSigner, webauthnVerifier, ed25519Verifier string) MultisigOwner {
 	switch sg.Kind {
 	case "Delegated":
 		if strings.HasPrefix(sg.GAddress, "G") {
@@ -161,8 +166,8 @@ func (r *MultisigChainReader) owner(sg ContextRuleSigner) MultisigOwner {
 		if err != nil {
 			break
 		}
-		isEd := sg.VerifierAddress == r.ed25519Verifier && r.ed25519Verifier != ""
-		isWebauthn := sg.VerifierAddress == r.webauthnVerifier && r.webauthnVerifier != ""
+		isEd := sg.VerifierAddress == ed25519Verifier && ed25519Verifier != ""
+		isWebauthn := sg.VerifierAddress == webauthnVerifier && webauthnVerifier != ""
 		// Fall back to the key's shape when a verifier isn't configured.
 		if !isEd && !isWebauthn {
 			isEd = len(raw) == 32
