@@ -142,6 +142,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	var webappTransactionSvc *webapp.TransactionService
 	var webappMultisigDraftSvc *webapp.MultisigDraftService
 	var webappMultisigAccountsSvc *webapp.MultisigAccountsService
+	var multisigChain *webapp.MultisigChainReader
 	var webappMultisigProposalSvc *webapp.MultisigProposalService
 	var ruleAdminSvc *webapp.RuleAdminService
 	switch {
@@ -165,7 +166,8 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 				policyRegistry, contextRuleIndexer,
 			)
 			webappMultisigDraftSvc = webapp.NewMultisigDraftService(sqlDB, queries, webappSmartAccountSvc)
-			webappMultisigAccountsSvc = webapp.NewMultisigAccountsService(sqlDB, queries, webappSmartAccountSvc)
+			multisigChain = webapp.NewMultisigChainReader(webappContextRulesSvc, cfg.WebAppWebAuthnVerifierAddress, cfg.WebAppEd25519VerifierAddress)
+			webappMultisigAccountsSvc = webapp.NewMultisigAccountsService(sqlDB, queries, webappSmartAccountSvc, multisigChain)
 			webappMultisigProposalSvc = webapp.NewMultisigProposalService(
 				sorobanSvc, bundlerSvc, webappContextRulesSvc, webappBalancesSvc, webappTransactionSvc, queries,
 				cfg.SorobanRPCURL, cfg.WebAppNetworkPassphrase, cfg.WebAppWebAuthnVerifierAddress,
@@ -594,7 +596,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	// as webauthn/smart-account/transaction above, since deploying a multisig
 	// account and building/executing its proposals both need the bundler.
 	if webappMultisigDraftSvc != nil {
-		webappMultisigAccountsHandler := webapphandler.NewMultisigAccountsHandler(webappMultisigAccountsSvc)
+		webappMultisigAccountsHandler := webapphandler.NewMultisigAccountsHandler(webappMultisigAccountsSvc, webappSessionSvc)
 		webappMultisigDraftsHandler := webapphandler.NewMultisigDraftsHandler(webappMultisigDraftSvc)
 		webappMultisigDraftWebAuthnHandler := webapphandler.NewMultisigDraftWebAuthnHandler(webappMultisigDraftSvc, webappWebauthnSvc, cfg)
 		webappMultisigJoinHandler := webapphandler.NewMultisigJoinHandler(webappMultisigDraftSvc, webappWebauthnSvc, cfg)

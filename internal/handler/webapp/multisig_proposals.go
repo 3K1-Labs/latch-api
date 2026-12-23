@@ -160,11 +160,12 @@ func (h *MultisigProposalsHandler) Get(c *gin.Context) {
 	members := make([]gin.H, 0, len(detail.Members))
 	for _, m := range detail.Members {
 		members = append(members, gin.H{
-			"id":         m.ID,
-			"memberType": m.MemberType,
-			"label":      nilIfEmpty(m.Label),
-			"keyDataHex": nilIfEmpty(m.KeyDataHex),
-			"gAddress":   nilIfEmpty(m.GAddress),
+			"id":           m.ID,
+			"memberType":   m.MemberType,
+			"label":        nilIfEmpty(m.Label),
+			"keyDataHex":   nilIfEmpty(m.KeyDataHex),
+			"credentialId": nilIfEmpty(m.CredentialID),
+			"gAddress":     nilIfEmpty(m.GAddress),
 		})
 	}
 	approvals := make([]gin.H, 0, len(detail.Approvals))
@@ -173,7 +174,7 @@ func (h *MultisigProposalsHandler) Get(c *gin.Context) {
 			"id":                     a.ID,
 			"approvalType":           a.ApprovalType,
 			"memberId":               a.MemberID,
-			"webauthnSigDataXdrHex":  nilIfEmpty(a.WebauthnSigDataXdrHex),
+			"complete":               a.Complete,
 			"delegatedSignerAddress": nilIfEmpty(a.DelegatedSignerAddress),
 			"createdAt":              a.CreatedAt,
 		})
@@ -193,6 +194,7 @@ func (h *MultisigProposalsHandler) Get(c *gin.Context) {
 			"authEntriesXdr":             detail.Proposal.AuthEntriesXdr,
 			"smartAccountAuthEntryIndex": detail.Proposal.SmartAccountAuthEntryIndex,
 			"contextRuleId":              detail.Proposal.ContextRuleID,
+			"contextRuleIds":             detail.Proposal.ContextRuleIDs,
 			"authDigestHex":              detail.Proposal.AuthDigestHex,
 			"signaturePayloadHex":        detail.Proposal.SignaturePayloadHex,
 			"validUntilLedger":           detail.Proposal.ValidUntilLedger,

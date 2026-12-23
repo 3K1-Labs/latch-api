@@ -92,7 +92,7 @@ type multisigDraftService interface {
 	AddMember(ctx context.Context, draftID, userID string, member webapp.DraftMultisigMember) (webapp.SerializedDraft, error)
 	DeleteMember(ctx context.Context, draftID, memberID, userID string) (webapp.SerializedDraft, error)
 	PredictAddress(ctx context.Context, draftID, userID string) (address, paramsXdrBase64 string, draft webapp.SerializedDraft, err error)
-	Deploy(ctx context.Context, draftID, userID string) (address string, alreadyDeployed bool, draft webapp.SerializedDraft, err error)
+	Deploy(ctx context.Context, draftID, userID string, expected *webapp.DeployExpectation) (address string, alreadyDeployed bool, draft webapp.SerializedDraft, err error)
 	GetPublicDraftByToken(ctx context.Context, token string) (webapp.PublicDraftView, error)
 	AddMemberViaInvite(ctx context.Context, token, userID string, member webapp.DraftMultisigMember) (webapp.PublicDraftView, error)
 }
@@ -101,7 +101,7 @@ type multisigAccountsService interface {
 	ListAccounts(ctx context.Context, userID string) ([]webapp.MultisigAccountSummary, error)
 	DraftParams(ctx context.Context, threshold int, signers []webapp.MultisigSignerInit, accountSaltHex string) (smartAccountAddress, resolvedSaltHex, paramsXdrBase64 string, resolvedSigners []webapp.MultisigSignerInit, err error)
 	DeployParams(ctx context.Context, threshold int, signers []webapp.MultisigSignerInit, accountSaltHex string) (smartAccountAddress, predictedAddress string, alreadyDeployed bool, paramsXdrBase64 string, resolvedSigners []webapp.MultisigSignerInit, err error)
-	RegisterAccount(ctx context.Context, userID, smartAccountAddress string, threshold int, accountSaltHex string, members []webapp.RegisterMemberInput) (webapp.MultisigAccountSummary, error)
+	RegisterAccount(ctx context.Context, userID, smartAccountAddress string, threshold int, accountSaltHex string, members []webapp.RegisterMemberInput, provedCredentialIDs []string) (webapp.MultisigAccountSummary, error)
 }
 
 type multisigProposalService interface {

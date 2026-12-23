@@ -543,7 +543,9 @@ func TestAuthenticationFinish_SessionIssueError(t *testing.T) {
 }
 
 func TestAuthenticationFinish_SmartAccountLookupError(t *testing.T) {
-	stub := &stubWebauthn{finishAuthCred: webapp.AuthenticatedCredential{CredentialID: "cred-b64", UserID: "user-1"}}
+	// The passkey's own key data can't be found either, so nothing about it
+	// is known: still a 500.
+	stub := &stubWebauthn{finishAuthCred: webapp.AuthenticatedCredential{CredentialID: "cred-b64", UserID: "user-1"}, keyDataHexErr: assertErr}
 	smartAccountStub := &stubSmartAccount{getByCredentialIDErr: assertErr}
 	// Both the primary smart_accounts lookup and the account_signers
 	// fallback (R15) must miss for this to be a genuine "no mapping" case.
@@ -649,4 +651,26 @@ func TestCredentials_ServiceError(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// TestAuthenticationFinish_PasskeyWithNoPersonalWallet: a passkey made only to
+// join a multisig owns no personal wallet. Login succeeds with a null address
+// and the passkey's own key (backend guide F9).
+func TestAuthenticationFinish_PasskeyWithNoPersonalWallet(t *testing.T) {
+	stub := &stubWebauthn{finishAuthCred: webapp.AuthenticatedCredential{CredentialID: "cred-b64", UserID: "user-1"}, keyDataHex: "04aabb"}
+	smartAccountStub := &stubSmartAccount{getByCredentialIDErr: assertErr}
+	h := NewWebAuthnHandler(stub, smartAccountStub, &stubAccounts{}, &stubCredentialIndex{}, &stubAccountSigner{resolveByCredentialErr: assertErr}, &stubSessionIssuer{}, &stubAudit{}, &stubNotification{}, testCfg(), false)
+	r := gin.New()
+	r.POST("/finish", h.AuthenticationFinish)
+
+	req := withSessionUserID(httptest.NewRequest(http.MethodPost, "/finish", postJSONBody(validFinishAuthenticationBody())), "user-1")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	body := w.Body.String()
+	assert.Contains(t, body, `"smartAccountAddress":null`)
+	assert.Contains(t, body, `"keyDataHex":"04aabb"`)
+	assert.Contains(t, body, `"deployed":false`)
+	assert.Contains(t, body, `"activeCredentialId":"cred-b64"`)
 }

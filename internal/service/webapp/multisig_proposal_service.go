@@ -31,6 +31,9 @@ const multisigExpirySafetyLedgers = 25
 const multisigBuildTimeoutSeconds = 30
 
 var (
+	// ErrMultisigProposalExpired is returned when a proposal's authorization
+	// has expired, or is about to. It is never rebuilt in place.
+	ErrMultisigProposalExpired         = errors.New("this proposal has expired; create it again")
 	ErrMultisigAccountNotFound         = errors.New("unknown multisig account")
 	ErrMultisigProposalNotFound        = errors.New("multisig proposal not found")
 	ErrMultisigProposalNotPending      = errors.New("multisig proposal is not pending")
@@ -110,6 +113,7 @@ type ProposalFull struct {
 	AuthEntriesXdr             []string
 	SmartAccountAuthEntryIndex int
 	ContextRuleID              uint32
+	ContextRuleIDs             []uint32
 	AuthDigestHex              string
 	SignaturePayloadHex        string
 	ValidUntilLedger           uint32
@@ -119,18 +123,22 @@ type ProposalFull struct {
 }
 
 type MultisigMemberSummary struct {
-	ID         string
-	MemberType string
-	Label      string
-	KeyDataHex string
-	GAddress   string
+	ID           string
+	MemberType   string
+	Label        string
+	KeyDataHex   string
+	CredentialID string // webauthn: which passkey to ask for, so apps never guess
+	GAddress     string
 }
 
+// MultisigApprovalSummary is one approval row. Signature data is not part of
+// it: other owners only need to know whether an approval is complete
+// (backend guide F10).
 type MultisigApprovalSummary struct {
 	ID                     string
 	ApprovalType           string
 	MemberID               string
-	WebauthnSigDataXdrHex  string
+	Complete               bool
 	DelegatedSignerAddress string
 	CreatedAt              int64
 }
@@ -701,6 +709,15 @@ func (s *MultisigProposalService) GetProposal(ctx context.Context, userID, propo
 	var params map[string]any
 	_ = json.Unmarshal([]byte(proposal.OperationParamsJson), &params)
 
+	// One rule id per call in the auth tree, as the digest uses them, so an
+	// app can recalculate the digest itself (spec §9 step 12).
+	contextRuleIDs := []uint32{uint32(proposal.ContextRuleID)} //nolint:gosec // context rule ids are small on-chain sequence numbers
+	if normalized, err := normalizeAuthEntries(authEntries); err == nil {
+		if idx := int(proposal.SmartAccountAuthEntryIndex); idx >= 0 && idx < len(normalized) {
+			contextRuleIDs = contextRuleIDsForEntry(normalized[idx], uint32(proposal.ContextRuleID)) //nolint:gosec // as above
+		}
+	}
+
 	memberRows, err := s.q.ListMultisigMembersForAccount(ctx, account.ID)
 	if err != nil {
 		return ProposalDetail{}, fmt.Errorf("list members: %w", err)
@@ -708,11 +725,12 @@ func (s *MultisigProposalService) GetProposal(ctx context.Context, userID, propo
 	members := make([]MultisigMemberSummary, len(memberRows))
 	for i, m := range memberRows {
 		members[i] = MultisigMemberSummary{
-			ID:         m.ID.String(),
-			MemberType: m.MemberType,
-			Label:      strOrEmpty(m.Label),
-			KeyDataHex: strOrEmpty(m.KeyDataHex),
-			GAddress:   strOrEmpty(m.GAddress),
+			ID:           m.ID.String(),
+			MemberType:   m.MemberType,
+			Label:        strOrEmpty(m.Label),
+			KeyDataHex:   strOrEmpty(m.KeyDataHex),
+			CredentialID: strOrEmpty(m.CredentialID),
+			GAddress:     strOrEmpty(m.GAddress),
 		}
 	}
 
@@ -722,11 +740,13 @@ func (s *MultisigProposalService) GetProposal(ctx context.Context, userID, propo
 	}
 	approvals := make([]MultisigApprovalSummary, len(approvalRows))
 	for i, a := range approvalRows {
+		complete := (a.ApprovalType == "webauthn" && strOrEmpty(a.WebauthnSigDataXdrHex) != "") ||
+			(a.ApprovalType == "delegated" && strOrEmpty(a.DelegatedSignedAuthEntryBase64) != "")
 		approvals[i] = MultisigApprovalSummary{
 			ID:                     a.ID.String(),
 			ApprovalType:           a.ApprovalType,
 			MemberID:               a.MemberID.String(),
-			WebauthnSigDataXdrHex:  strOrEmpty(a.WebauthnSigDataXdrHex),
+			Complete:               complete,
 			DelegatedSignerAddress: strOrEmpty(a.DelegatedSignerAddress),
 			CreatedAt:              a.CreatedAt,
 		}
@@ -743,6 +763,7 @@ func (s *MultisigProposalService) GetProposal(ctx context.Context, userID, propo
 			AuthEntriesXdr:             authEntries,
 			SmartAccountAuthEntryIndex: int(proposal.SmartAccountAuthEntryIndex),
 			ContextRuleID:              uint32(proposal.ContextRuleID), //nolint:gosec // context rule ids are small on-chain sequence numbers
+			ContextRuleIDs:             contextRuleIDs,
 			AuthDigestHex:              proposal.AuthDigestHex,
 			SignaturePayloadHex:        proposal.SignaturePayloadHex,
 			ValidUntilLedger:           uint32(proposal.ValidUntilLedger), //nolint:gosec // ledger sequence numbers are always non-negative
@@ -824,22 +845,19 @@ func (s *MultisigProposalService) RefreshProposal(ctx context.Context, userID, p
 	return s.rebuildProposal(ctx, proposal, account)
 }
 
-// ensureFresh rebuilds proposal automatically if its auth is near
-// expiration, returning ErrMultisigProposalRefreshed so the caller (execute,
-// approve-delegated-begin) can surface a "re-approve" response instead of
-// proceeding with material that's about to go stale.
-func (s *MultisigProposalService) ensureFresh(ctx context.Context, proposal db.WebappMultisigProposal, account db.WebappMultisigAccount) (db.WebappMultisigProposal, error) {
+// ensureFresh refuses a proposal whose authorization is about to expire.
+// It never rebuilds it: what owners approved must not change under the same
+// ID (backend guide F8). The explicit refresh route remains for older
+// extension versions; new proposals are created again instead.
+func (s *MultisigProposalService) ensureFresh(ctx context.Context, proposal db.WebappMultisigProposal, _ db.WebappMultisigAccount) (db.WebappMultisigProposal, error) {
 	expired, err := s.isAuthExpired(ctx, uint32(proposal.ValidUntilLedger)) //nolint:gosec // ledger sequence numbers are always non-negative
 	if err != nil {
 		return proposal, err
 	}
-	if !expired {
-		return proposal, nil
+	if expired {
+		return proposal, ErrMultisigProposalExpired
 	}
-	if _, err := s.rebuildProposal(ctx, proposal, account); err != nil {
-		return proposal, err
-	}
-	return proposal, ErrMultisigProposalRefreshed
+	return proposal, nil
 }
 
 // ── approve ───────────────────────────────────────────────────────────────────
@@ -856,6 +874,15 @@ func (s *MultisigProposalService) ApproveWebauthn(ctx context.Context, userID, p
 	}
 	member, err := s.getOwnedMember(ctx, account, userID, memberID, "webauthn")
 	if err != nil {
+		return "", err
+	}
+	// Check the signature before saving it, so a bad approval never counts
+	// (backend guide F2).
+	digest, err := hex.DecodeString(normalizeHex(proposal.AuthDigestHex))
+	if err != nil || len(digest) != 32 {
+		return "", fmt.Errorf("proposal %s has no valid auth digest", proposal.ID)
+	}
+	if err := verifyWebauthnApproval(sigDataXdrHex, strOrEmpty(member.KeyDataHex), digest); err != nil {
 		return "", err
 	}
 

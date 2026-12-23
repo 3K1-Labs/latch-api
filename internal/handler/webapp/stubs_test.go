@@ -368,16 +368,17 @@ func (s *stubBalances) FetchBalancesForCatalog(_ context.Context, _ string, _ []
 }
 
 type stubMultisigDraft struct {
-	draft            webapp.SerializedDraft
-	draftErr         error
-	publicView       webapp.PublicDraftView
-	publicViewErr    error
-	predictAddress   string
-	predictParamsB64 string
-	predictErr       error
-	deployAddress    string
-	deployAlready    bool
-	deployErr        error
+	gotDeployExpected *webapp.DeployExpectation
+	draft             webapp.SerializedDraft
+	draftErr          error
+	publicView        webapp.PublicDraftView
+	publicViewErr     error
+	predictAddress    string
+	predictParamsB64  string
+	predictErr        error
+	deployAddress     string
+	deployAlready     bool
+	deployErr         error
 
 	gotAddMember  webapp.DraftMultisigMember
 	gotJoinUserID string
@@ -406,7 +407,8 @@ func (s *stubMultisigDraft) DeleteMember(_ context.Context, _, _, _ string) (web
 func (s *stubMultisigDraft) PredictAddress(_ context.Context, _, _ string) (string, string, webapp.SerializedDraft, error) {
 	return s.predictAddress, s.predictParamsB64, s.draft, s.predictErr
 }
-func (s *stubMultisigDraft) Deploy(_ context.Context, _, _ string) (string, bool, webapp.SerializedDraft, error) {
+func (s *stubMultisigDraft) Deploy(_ context.Context, _, _ string, expected *webapp.DeployExpectation) (string, bool, webapp.SerializedDraft, error) {
+	s.gotDeployExpected = expected
 	return s.deployAddress, s.deployAlready, s.draft, s.deployErr
 }
 func (s *stubMultisigDraft) GetPublicDraftByToken(_ context.Context, _ string) (webapp.PublicDraftView, error) {
@@ -436,6 +438,7 @@ type stubMultisigAccounts struct {
 	registerErr      error
 
 	gotRegisterMembers []webapp.RegisterMemberInput
+	gotRegisterProved  []string
 }
 
 func (s *stubMultisigAccounts) ListAccounts(_ context.Context, _ string) ([]webapp.MultisigAccountSummary, error) {
@@ -447,7 +450,8 @@ func (s *stubMultisigAccounts) DraftParams(_ context.Context, _ int, _ []webapp.
 func (s *stubMultisigAccounts) DeployParams(_ context.Context, _ int, _ []webapp.MultisigSignerInit, _ string) (string, string, bool, string, []webapp.MultisigSignerInit, error) {
 	return s.deployAddress, s.predictedAddress, s.alreadyDeployed, s.deployParamsB64, s.deploySigners, s.deployErr
 }
-func (s *stubMultisigAccounts) RegisterAccount(_ context.Context, _, _ string, _ int, _ string, members []webapp.RegisterMemberInput) (webapp.MultisigAccountSummary, error) {
+func (s *stubMultisigAccounts) RegisterAccount(_ context.Context, _, _ string, _ int, _ string, members []webapp.RegisterMemberInput, proved []string) (webapp.MultisigAccountSummary, error) {
+	s.gotRegisterProved = proved
 	s.gotRegisterMembers = members
 	return s.registerAccount, s.registerErr
 }

@@ -125,4 +125,10 @@ const (
 	// ErrMembersNotUpdated: an executed signer or threshold change landed on
 	// chain but the member list wasn't updated to match.
 	ErrMembersNotUpdated ErrorCode = "members_not_updated"
+	// ErrConfigChanged: a multisig draft's owners or threshold changed since
+	// the creator reviewed them. Reload and review again.
+	ErrConfigChanged ErrorCode = "config_changed"
+	// ErrProposalExpired: a multisig proposal's authorization expired. It is
+	// not rebuilt; the owner creates it again.
+	ErrProposalExpired ErrorCode = "proposal_expired"
 )

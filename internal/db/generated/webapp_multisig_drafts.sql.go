@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimMultisigDraftForDeploy = `-- name: ClaimMultisigDraftForDeploy :one
+UPDATE webapp.multisig_drafts
+SET status = 'deploying'
+WHERE id = $1 AND status IN ('collecting', 'deploying')
+RETURNING id
+`
+
+// Moves a draft to 'deploying' so no member can join or be removed while it
+// deploys. A draft left in 'deploying' by a crash can be claimed again: the
+// deploy itself is idempotent.
+func (q *Queries) ClaimMultisigDraftForDeploy(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, claimMultisigDraftForDeploy, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const deleteMultisigDraftMember = `-- name: DeleteMultisigDraftMember :exec
 DELETE FROM webapp.multisig_draft_members
 WHERE id = $1 AND draft_id = $2
@@ -218,6 +235,18 @@ func (q *Queries) ListMultisigDraftMembersForDraft(ctx context.Context, draftID 
 		return nil, err
 	}
 	return items, nil
+}
+
+const releaseMultisigDraftDeploy = `-- name: ReleaseMultisigDraftDeploy :exec
+UPDATE webapp.multisig_drafts
+SET status = 'collecting'
+WHERE id = $1 AND status = 'deploying'
+`
+
+// Returns a draft whose deploy failed to 'collecting'.
+func (q *Queries) ReleaseMultisigDraftDeploy(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, releaseMultisigDraftDeploy, id)
+	return err
 }
 
 const updateMultisigDraftDeployed = `-- name: UpdateMultisigDraftDeployed :exec

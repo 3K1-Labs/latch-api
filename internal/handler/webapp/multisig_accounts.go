@@ -11,10 +11,11 @@ import (
 
 type MultisigAccountsHandler struct {
 	accountsSvc multisigAccountsService
+	sessionSvc  sessionService
 }
 
-func NewMultisigAccountsHandler(accountsSvc multisigAccountsService) *MultisigAccountsHandler {
-	return &MultisigAccountsHandler{accountsSvc: accountsSvc}
+func NewMultisigAccountsHandler(accountsSvc multisigAccountsService, sessionSvc sessionService) *MultisigAccountsHandler {
+	return &MultisigAccountsHandler{accountsSvc: accountsSvc, sessionSvc: sessionSvc}
 }
 
 func multisigAccountMemberJSON(m webapp.MultisigAccountMember) gin.H {
@@ -222,7 +223,14 @@ func (h *MultisigAccountsHandler) Register(c *gin.Context) {
 		members[i] = webapp.RegisterMemberInput{Type: memberType, KeyDataHex: m.KeyDataHex, CredentialID: m.CredentialID, GAddress: m.GAddress, Label: m.Label}
 	}
 
-	account, err := h.accountsSvc.RegisterAccount(c.Request.Context(), userID, req.SmartAccountAddress, req.Threshold, req.AccountSaltHex, members)
+	sessionID := middleware.SessionIDFromContext(c.Request.Context())
+	proved, err := h.sessionSvc.ProvedCredentials(c.Request.Context(), sessionID)
+	if err != nil {
+		multisigErrorResponse(c, err)
+		return
+	}
+
+	account, err := h.accountsSvc.RegisterAccount(c.Request.Context(), userID, req.SmartAccountAddress, req.Threshold, req.AccountSaltHex, members, proved)
 	if err != nil {
 		multisigErrorResponse(c, err)
 		return

@@ -25,8 +25,13 @@ SELECT
   COALESCE(c.approval_count, 0)::bigint AS approval_count
 FROM webapp.multisig_proposals p
 LEFT JOIN (
+  -- Only complete approvals count: a passkey signature, or a signed G-address
+  -- entry. Starting a G-address approval creates a row before anything is
+  -- signed, and that row must not count (backend guide F3).
   SELECT proposal_id, COUNT(*) AS approval_count
   FROM webapp.multisig_approvals
+  WHERE (approval_type = 'webauthn' AND COALESCE(webauthn_sig_data_xdr_hex, '') <> '')
+     OR (approval_type = 'delegated' AND COALESCE(delegated_signed_auth_entry_base64, '') <> '')
   GROUP BY proposal_id
 ) c ON c.proposal_id = p.id
 WHERE p.multisig_account_id = $1

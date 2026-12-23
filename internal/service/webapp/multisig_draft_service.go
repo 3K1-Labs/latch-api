@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,8 +23,11 @@ const draftInviteTTL = 7 * 24 * time.Hour
 const defaultDraftThreshold = 2
 
 var (
-	ErrMultisigDraftNotFound       = errors.New("multisig draft not found")
-	ErrMultisigDraftNotCollecting  = errors.New("multisig draft is not in collecting status")
+	ErrMultisigDraftNotFound      = errors.New("multisig draft not found")
+	ErrMultisigDraftNotCollecting = errors.New("multisig draft is not in collecting status")
+	// ErrMultisigConfigChanged is returned by Deploy when the owners or
+	// threshold differ from what the creator reviewed.
+	ErrMultisigConfigChanged       = errors.New("the wallet's owners or threshold changed since you reviewed them")
 	ErrMultisigMemberValidation    = errors.New("invalid multisig draft member")
 	ErrMultisigMemberDuplicate     = errors.New("duplicate multisig draft member")
 	ErrMultisigInsufficientSigners = errors.New("at least 2 valid on-chain signers are required")
@@ -318,7 +322,7 @@ func (s *MultisigDraftService) UpdateThreshold(ctx context.Context, draftID, use
 	if err != nil {
 		return SerializedDraft{}, fmt.Errorf("list draft members: %w", err)
 	}
-	if threshold < 1 || threshold > len(memberRows) {
+	if threshold < 1 || threshold > len(validDeployableFactorySigners(memberRows)) {
 		return SerializedDraft{}, ErrMultisigThresholdInvalid
 	}
 
@@ -354,6 +358,11 @@ func (s *MultisigDraftService) AddMember(ctx context.Context, draftID, userID st
 func (s *MultisigDraftService) addMemberToDraft(ctx context.Context, draft db.WebappMultisigDraft, member DraftMultisigMember, source string) error {
 	if validationErr := validateDraftMember(member); validationErr != "" {
 		return fmt.Errorf("%w: %s", ErrMultisigMemberValidation, validationErr)
+	}
+	// This deploy path can't put an ed25519 owner on chain, so refuse it
+	// here rather than accept it and leave it out (backend guide F6).
+	if member.Kind == MultisigSignerKindEd25519 {
+		return fmt.Errorf("%w: recovery-phrase (ed25519) owners aren't supported by this flow yet", ErrMultisigMemberValidation)
 	}
 
 	existingRows, err := s.q.ListMultisigDraftMembersForDraft(ctx, draft.ID)
@@ -464,10 +473,20 @@ func (s *MultisigDraftService) buildParams(draft db.WebappMultisigDraft, signers
 	return params, paramsB64, nil
 }
 
-// Deploy predicts (if needed), deploys, and persists a collecting draft as a
-// live MultisigAccount + MultisigMembers, marking the draft "deployed".
-// Ports POST /api/multisig/drafts/[id]/deploy.
-func (s *MultisigDraftService) Deploy(ctx context.Context, draftID, userID string) (address string, alreadyDeployed bool, result SerializedDraft, err error) {
+// DeployExpectation is what the creator reviewed before deploying. When set,
+// Deploy refuses if the draft no longer matches it (backend guide F4).
+type DeployExpectation struct {
+	MemberIDs []string
+	Threshold int
+}
+
+// Deploy deploys a collecting draft and records it as a MultisigAccount,
+// marking the draft "deployed". Ports POST /api/multisig/drafts/[id]/deploy.
+//
+// The draft is moved to "deploying" first, so no one can join or be removed
+// while it deploys. The address is always calculated from the current
+// owners, threshold and salt, never taken from an earlier prediction.
+func (s *MultisigDraftService) Deploy(ctx context.Context, draftID, userID string, expected *DeployExpectation) (address string, alreadyDeployed bool, result SerializedDraft, err error) {
 	draft, err := s.getDraftForCreator(ctx, draftID, userID)
 	if err != nil {
 		return "", false, SerializedDraft{}, err
@@ -480,32 +499,57 @@ func (s *MultisigDraftService) Deploy(ctx context.Context, draftID, userID strin
 		return strOrEmpty(draft.SmartAccountAddress), true, s.serialize(draft, memberRows), nil
 	}
 
+	if _, err := s.q.ClaimMultisigDraftForDeploy(ctx, draft.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", false, SerializedDraft{}, ErrMultisigDraftNotCollecting
+		}
+		return "", false, SerializedDraft{}, fmt.Errorf("claim draft for deploy: %w", err)
+	}
+	deployed := false
+	defer func() {
+		if !deployed {
+			// Use a fresh context: the request's may already be cancelled.
+			if relErr := s.q.ReleaseMultisigDraftDeploy(context.WithoutCancel(ctx), draft.ID); relErr != nil {
+				slog.Error("release multisig draft after failed deploy", "draftId", draft.ID, "err", relErr)
+			}
+		}
+	}()
+
+	// Read the members after claiming, so this is the final list.
 	memberRows, err := s.q.ListMultisigDraftMembersForDraft(ctx, draft.ID)
 	if err != nil {
 		return "", false, SerializedDraft{}, fmt.Errorf("list draft members: %w", err)
 	}
+	if err := undeployableMemberError(memberRows); err != nil {
+		return "", false, SerializedDraft{}, err
+	}
+	if expected != nil && !draftMatchesExpectation(draft, memberRows, *expected) {
+		return "", false, SerializedDraft{}, ErrMultisigConfigChanged
+	}
 	signers := validDeployableFactorySigners(memberRows)
 	if len(signers) < 2 {
 		return "", false, SerializedDraft{}, ErrMultisigInsufficientSigners
+	}
+	if draft.Threshold < 1 || int(draft.Threshold) > len(signers) {
+		return "", false, SerializedDraft{}, fmt.Errorf("%w: the threshold is %d but there are %d owners", ErrMultisigThresholdInvalid, draft.Threshold, len(signers))
 	}
 
 	params, _, err := s.buildParams(draft, signers)
 	if err != nil {
 		return "", false, SerializedDraft{}, err
 	}
-
-	predicted := strOrEmpty(draft.PredictedAddress)
-	if predicted == "" {
-		predicted, err = s.factory.PredictAddress(ctx, params)
-		if err != nil {
-			return "", false, SerializedDraft{}, fmt.Errorf("predict multisig smart account address: %w", err)
-		}
+	predicted, err := s.factory.PredictAddress(ctx, params)
+	if err != nil {
+		return "", false, SerializedDraft{}, fmt.Errorf("predict multisig smart account address: %w", err)
 	}
 
 	deployedAddress, alreadyDeployed, err := s.factory.Deploy(ctx, params, predicted)
 	if err != nil {
 		return "", false, SerializedDraft{}, fmt.Errorf("deploy multisig smart account: %w", err)
 	}
+	// The wallet now exists on chain. From here the draft stays claimed, so
+	// a retry deploys idempotently instead of reopening it to new members.
+	deployed = true
 
 	if err := s.persistDeployedAccount(ctx, draft.CreatorUserID, deployedAddress, int(draft.Threshold), draft.AccountSaltHex, memberRows); err != nil {
 		return "", false, SerializedDraft{}, err
@@ -523,6 +567,42 @@ func (s *MultisigDraftService) Deploy(ctx context.Context, draftID, userID strin
 	draft.PredictedAddress = nullStr(predicted)
 
 	return deployedAddress, alreadyDeployed, s.serialize(draft, memberRows), nil
+}
+
+// draftMatchesExpectation reports whether the draft still has exactly the
+// members and threshold the creator reviewed.
+func draftMatchesExpectation(draft db.WebappMultisigDraft, rows []db.WebappMultisigDraftMember, want DeployExpectation) bool {
+	if want.Threshold != 0 && int(draft.Threshold) != want.Threshold {
+		return false
+	}
+	if want.MemberIDs == nil {
+		return true
+	}
+	if len(want.MemberIDs) != len(rows) {
+		return false
+	}
+	have := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		have[r.ID.String()] = true
+	}
+	for _, id := range want.MemberIDs {
+		if !have[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// undeployableMemberError refuses a draft holding a member the old deploy
+// path can't put on chain, instead of silently leaving them out
+// (backend guide F6). ed25519 owners are supported by the new service.
+func undeployableMemberError(rows []db.WebappMultisigDraftMember) error {
+	for _, r := range rows {
+		if r.MemberType == string(MultisigSignerKindEd25519) {
+			return fmt.Errorf("%w: recovery-phrase (ed25519) owners need the new multisig flow; remove %q to deploy here", ErrMultisigMemberValidation, r.Label)
+		}
+	}
+	return nil
 }
 
 // persistDeployedAccount upserts the MultisigAccount row and replaces its
