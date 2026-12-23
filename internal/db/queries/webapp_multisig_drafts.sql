@@ -49,3 +49,18 @@ SELECT id, draft_id, label, member_type, g_address, key_data_hex, credential_id,
 FROM webapp.multisig_draft_members
 WHERE draft_id = $1
 ORDER BY created_at ASC;
+
+-- name: ClaimMultisigDraftForDeploy :one
+-- Moves a draft to 'deploying' so no member can join or be removed while it
+-- deploys. A draft left in 'deploying' by a crash can be claimed again: the
+-- deploy itself is idempotent.
+UPDATE webapp.multisig_drafts
+SET status = 'deploying'
+WHERE id = $1 AND status IN ('collecting', 'deploying')
+RETURNING id;
+
+-- name: ReleaseMultisigDraftDeploy :exec
+-- Returns a draft whose deploy failed to 'collecting'.
+UPDATE webapp.multisig_drafts
+SET status = 'collecting'
+WHERE id = $1 AND status = 'deploying';

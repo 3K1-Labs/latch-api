@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	msighandler "github.com/latch/backend/internal/handler/msig"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -36,6 +37,8 @@ type backgroundJobs struct {
 	// multisigReconcile is nil when the web app's multisig services aren't
 	// configured.
 	multisigReconcile *webapp.MultisigProposalService
+	// msig finishes interrupted shared-wallet deploys; nil when unconfigured.
+	msig *webapp.MsigService
 }
 
 // newRouter builds every service and handler for cfg and registers the
@@ -142,8 +145,10 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	var webappTransactionSvc *webapp.TransactionService
 	var webappMultisigDraftSvc *webapp.MultisigDraftService
 	var webappMultisigAccountsSvc *webapp.MultisigAccountsService
+	var multisigChain *webapp.MultisigChainReader
 	var webappMultisigProposalSvc *webapp.MultisigProposalService
 	var ruleAdminSvc *webapp.RuleAdminService
+	var msigSvc *webapp.MsigService
 	switch {
 	case cfg.WebAppBundlerSecret == "":
 		slog.Warn("BUNDLER_SECRET not configured — webapp webauthn/smart-account/transaction/multisig routes and mobile deploy/relay routes disabled")
@@ -165,12 +170,22 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 				policyRegistry, contextRuleIndexer,
 			)
 			webappMultisigDraftSvc = webapp.NewMultisigDraftService(sqlDB, queries, webappSmartAccountSvc)
-			webappMultisigAccountsSvc = webapp.NewMultisigAccountsService(sqlDB, queries, webappSmartAccountSvc)
+			multisigChain = webapp.NewMultisigChainReader(webappContextRulesSvc, cfg.WebAppWebAuthnVerifierAddress, cfg.WebAppEd25519VerifierAddress)
+			webappMultisigAccountsSvc = webapp.NewMultisigAccountsService(sqlDB, queries, webappSmartAccountSvc, multisigChain)
 			webappMultisigProposalSvc = webapp.NewMultisigProposalService(
 				sorobanSvc, bundlerSvc, webappContextRulesSvc, webappBalancesSvc, webappTransactionSvc, queries,
 				cfg.SorobanRPCURL, cfg.WebAppNetworkPassphrase, cfg.WebAppWebAuthnVerifierAddress,
 				policyRegistry, contextRuleIndexer,
 			)
+			contextRuleIndexer.EnableSignerIndex(cfg.WebAppWebAuthnVerifierAddress, cfg.WebAppEd25519VerifierAddress, webapp.NewPolicyReader(sorobanSvc, cfg.SorobanRPCURL))
+			rpIDs := []string{"uselatch.app"}
+			if cfg.WebAppWebAuthnRPID != "" && cfg.WebAppWebAuthnRPID != "uselatch.app" {
+				rpIDs = append(rpIDs, cfg.WebAppWebAuthnRPID)
+			}
+			msigSvc = webapp.NewMsigService(sqlDB, queries, multisigChain, webappMultisigProposalSvc, webappSmartAccountSvc, webappTransactionSvc, contextRuleIndexer, webapp.MsigConfig{
+				Network: cfg.Network, NetworkPassphrase: cfg.WebAppNetworkPassphrase,
+				Ed25519VerifierAddress: cfg.WebAppEd25519VerifierAddress, WebAuthnRPIDs: rpIDs,
+			})
 			// Sessions, allowances and the rule list (context-rules guide
 			// Phase 4–5), shared by mobile /v1 and webapp /api routes.
 			ruleAdminSvc = webapp.NewRuleAdminService(
@@ -380,6 +395,12 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		{
 			memberships.POST("", membershipHandler.Announce)
 			memberships.GET("", membershipHandler.List)
+		}
+
+		if msigSvc != nil {
+			msigV1 := v1.Group("/multisig")
+			msigV1.Use(middleware.RequireAuth(cfg.JWTSecret), authedLimiter)
+			msighandler.New(msigSvc, msighandler.MobileMount()).Register(msigV1)
 		}
 
 		accounts := v1.Group("/accounts")
@@ -594,13 +615,14 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 	// as webauthn/smart-account/transaction above, since deploying a multisig
 	// account and building/executing its proposals both need the bundler.
 	if webappMultisigDraftSvc != nil {
-		webappMultisigAccountsHandler := webapphandler.NewMultisigAccountsHandler(webappMultisigAccountsSvc)
+		webappMultisigAccountsHandler := webapphandler.NewMultisigAccountsHandler(webappMultisigAccountsSvc, webappSessionSvc)
 		webappMultisigDraftsHandler := webapphandler.NewMultisigDraftsHandler(webappMultisigDraftSvc)
 		webappMultisigDraftWebAuthnHandler := webapphandler.NewMultisigDraftWebAuthnHandler(webappMultisigDraftSvc, webappWebauthnSvc, cfg)
 		webappMultisigJoinHandler := webapphandler.NewMultisigJoinHandler(webappMultisigDraftSvc, webappWebauthnSvc, cfg)
 		webappMultisigProposalsHandler := webapphandler.NewMultisigProposalsHandler(webappMultisigProposalSvc, cfg, webappAuditSvc)
 
 		multisigGroup := webappGroup.Group("/multisig")
+		msighandler.New(msigSvc, msighandler.WebappMount()).Register(multisigGroup.Group("/v2"))
 
 		multisigAccountsGroup := multisigGroup.Group("/accounts")
 		{
@@ -685,5 +707,5 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		webappNotificationsGroup.POST("/:id/read", webappNotificationHandler.MarkRead)
 	}
 
-	return r, backgroundJobs{cleanup: cleanupSvc, contextRuleSync: contextRuleSync, multisigReconcile: webappMultisigProposalSvc}
+	return r, backgroundJobs{cleanup: cleanupSvc, contextRuleSync: contextRuleSync, multisigReconcile: webappMultisigProposalSvc, msig: msigSvc}
 }

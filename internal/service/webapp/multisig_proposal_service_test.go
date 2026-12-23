@@ -2,8 +2,10 @@ package webapp
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"testing"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
@@ -250,21 +252,40 @@ func TestApproveWebauthn(t *testing.T) {
 	proposalID := uuid.New()
 	memberID := uuid.New()
 	addr := testContractAddress(t)
+	pk := newTestPasskey(t)
+	digest := sha256.Sum256([]byte("proposal"))
+	digestHex := hex.EncodeToString(digest[:])
 
 	t.Run("success", func(t *testing.T) {
 		svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
+				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, digestHex, "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
-			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", "04ab", "cred", nil, 1000, nil))
+			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", pk.keyDataHex, "cred", nil, 1000, nil))
 		mock.ExpectQuery("INSERT INTO webapp.multisig_approvals").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 
-		approvalID, err := svc.ApproveWebauthn(context.Background(), userID.String(), proposalID.String(), memberID.String(), "aabbcc")
+		approvalID, err := svc.ApproveWebauthn(context.Background(), userID.String(), proposalID.String(), memberID.String(), pk.sign(t, digest[:], sigDataOpts{}))
 		require.NoError(t, err)
 		assert.NotEmpty(t, approvalID)
+	})
+
+	t.Run("a signature that doesn't verify is refused and not saved", func(t *testing.T) {
+		svc, mock := newMockMultisigProposalService(t, &fakeSorobanRPC{}, nil, nil, nil)
+		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
+			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
+				AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, digestHex, "p", 1000, "pending", nil, 1000, false, nil))
+		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
+			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
+		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
+			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", pk.keyDataHex, "cred", nil, 1000, nil))
+
+		other := newTestPasskey(t)
+		_, err := svc.ApproveWebauthn(context.Background(), userID.String(), proposalID.String(), memberID.String(), other.sign(t, digest[:], sigDataOpts{}))
+		require.ErrorIs(t, err, ErrMultisigApprovalSignatureInvalid)
+		assert.NoError(t, mock.ExpectationsWereMet(), "no approval row may be written")
 	})
 
 	t.Run("wrong member type", func(t *testing.T) {
@@ -299,16 +320,16 @@ func TestApproveWebauthn(t *testing.T) {
 		callerID := uuid.New()
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
 			WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
-				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
+				AddRow(proposalID, accountID, creatorID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, digestHex, "p", 1000, "pending", nil, 1000, false, nil))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
 			WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, creatorID, addr, 2, "aabb", 1000))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
-			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", "04ab", "cred", nil, 1000, callerID))
+			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", pk.keyDataHex, "cred", nil, 1000, callerID))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_members").
-			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", "04ab", "cred", nil, 1000, callerID))
+			WillReturnRows(sqlmock.NewRows(multisigMemberColumns).AddRow(memberID, accountID, "webauthn", "m1", pk.keyDataHex, "cred", nil, 1000, callerID))
 		mock.ExpectQuery("INSERT INTO webapp.multisig_approvals").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 
-		approvalID, err := svc.ApproveWebauthn(context.Background(), callerID.String(), proposalID.String(), memberID.String(), "aabbcc")
+		approvalID, err := svc.ApproveWebauthn(context.Background(), callerID.String(), proposalID.String(), memberID.String(), pk.sign(t, digest[:], sigDataOpts{}))
 		require.NoError(t, err)
 		assert.NotEmpty(t, approvalID)
 	})
@@ -563,5 +584,29 @@ func TestApproveDelegatedFinish_Success(t *testing.T) {
 	approvalID, err := svc.ApproveDelegatedFinish(context.Background(), userID.String(), proposalID.String(), memberID.String(), sigB64, signerKp.Address())
 	require.NoError(t, err)
 	assert.NotEmpty(t, approvalID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestExecuteProposal_ExpiredIsRefusedNotRebuilt(t *testing.T) {
+	userID := uuid.New()
+	accountID := uuid.New()
+	proposalID := uuid.New()
+	addr := testContractAddress(t)
+
+	// The proposal is valid until ledger 1000; the chain is already there.
+	soroban := &fakeSorobanRPC{
+		latestLedgerFn: func(ctx context.Context, rpcURL string) (int64, error) { return 990, nil },
+	}
+	svc, mock := newMockMultisigProposalService(t, soroban, nil, nil, nil)
+	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_proposals").
+		WillReturnRows(sqlmock.NewRows(multisigProposalColumns).
+			AddRow(proposalID, accountID, userID, "C", "counter_increment", "{}", "tx", "[]", 0, 1, "d", "p", 1000, "pending", nil, 1000, false, nil))
+	mock.ExpectQuery("SELECT (.+) FROM webapp.multisig_accounts").
+		WillReturnRows(sqlmock.NewRows(multisigAccountColumns).AddRow(accountID, userID, addr, 2, "aabb", 1000))
+
+	_, err := svc.ExecuteProposal(context.Background(), userID.String(), proposalID.String())
+	require.ErrorIs(t, err, ErrMultisigProposalExpired)
+	// No approval is deleted and nothing is rebuilt: any such query would be
+	// an unexpected call on the mock.
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

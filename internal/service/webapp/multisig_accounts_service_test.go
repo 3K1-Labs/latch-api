@@ -2,6 +2,10 @@ package webapp
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"strings"
 	"testing"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
@@ -18,7 +22,37 @@ func newMockMultisigAccountsService(t *testing.T, factory smartAccountFactory) (
 	require.NoError(t, err)
 	t.Cleanup(func() { sqlDB.Close() })
 	q := db.New(sqlDB)
-	return NewMultisigAccountsService(sqlDB, q, factory), mock
+	return NewMultisigAccountsService(sqlDB, q, factory, &fakeMultisigChain{}), mock
+}
+
+// fakeMultisigChain returns a fixed chain read.
+type fakeMultisigChain struct {
+	cfg MultisigChainConfig
+	err error
+}
+
+func (f *fakeMultisigChain) Read(_ context.Context, _ string) (MultisigChainConfig, error) {
+	return f.cfg, f.err
+}
+
+// chainWith builds a chain config whose Default rule holds owners, with threshold.
+func chainWith(t *testing.T, threshold uint32, owners ...MultisigOwner) *fakeMultisigChain {
+	t.Helper()
+	return &fakeMultisigChain{cfg: MultisigChainConfig{RuleID: 0, Threshold: threshold, Owners: owners}}
+}
+
+func webauthnOwner(t *testing.T, keyDataHex string) MultisigOwner {
+	t.Helper()
+	raw, err := hex.DecodeString(keyDataHex)
+	require.NoError(t, err)
+	return MultisigOwner{
+		SignerKey: OwnerKindWebauthn + ":" + strings.ToLower(keyDataHex), Kind: OwnerKindWebauthn,
+		KeyDataHex: strings.ToLower(keyDataHex), CredentialID: base64.RawURLEncoding.EncodeToString(raw[65:]),
+	}
+}
+
+func delegatedOwner(g string) MultisigOwner {
+	return MultisigOwner{SignerKey: OwnerKindDelegated + ":" + g, Kind: OwnerKindDelegated, GAddress: g}
 }
 
 func TestValidateSignerInits(t *testing.T) {
@@ -167,73 +201,86 @@ func TestRegisterAccount(t *testing.T) {
 	userID := uuid.New()
 	addr := testContractAddress(t)
 	validG1 := randomGAddress(t)
-	validG2 := randomGAddress(t)
+	keyData := testWebauthnKeyDataHex()
+	passkey := webauthnOwner(t, keyData)
 
-	t.Run("success", func(t *testing.T) {
+	members := []RegisterMemberInput{
+		{Type: "delegated", GAddress: validG1},
+		{Type: "webauthn", KeyDataHex: keyData, CredentialID: passkey.CredentialID},
+	}
+	withChain := func(t *testing.T, chain *fakeMultisigChain) (*MultisigAccountsService, sqlmock.Sqlmock) {
+		t.Helper()
 		svc, mock := newMockMultisigAccountsService(t, nil)
-		mock.ExpectQuery("SELECT (.+) FROM webapp.webauthn_credentials").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "credential_id", "created_at"}))
-		mock.ExpectBegin()
-		mock.ExpectQuery("INSERT INTO webapp.multisig_accounts").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		mock.ExpectQuery("INSERT INTO webapp.multisig_members").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		mock.ExpectQuery("INSERT INTO webapp.multisig_members").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		mock.ExpectCommit()
+		svc.chain = chain
+		return svc, mock
+	}
 
-		result, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", []RegisterMemberInput{
-			{Type: "delegated", GAddress: validG1},
-			{Type: "delegated", GAddress: validG2},
-		})
-		require.NoError(t, err)
-		assert.Equal(t, addr, result.SmartAccountAddress)
-		require.Len(t, result.Members, 2)
-		assert.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("second caller links their own webauthn member without erasing others", func(t *testing.T) {
-		svc, mock := newMockMultisigAccountsService(t, nil)
-		credentialID := "cred-b"
+	t.Run("records the chain's threshold and links the caller's passkey", func(t *testing.T) {
+		svc, mock := withChain(t, chainWith(t, 2, delegatedOwner(validG1), passkey))
 		mock.ExpectQuery("SELECT (.+) FROM webapp.webauthn_credentials").
-			WillReturnRows(sqlmock.NewRows([]string{"id", "credential_id", "created_at"}).AddRow(uuid.New(), credentialID, 1000))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "credential_id", "created_at"}).AddRow(uuid.New(), passkey.CredentialID, 1000))
 		mock.ExpectBegin()
-		mock.ExpectQuery("INSERT INTO webapp.multisig_accounts").WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		// Member A (delegated, not the caller) — upserted with a null
-		// user_id, so COALESCE in the query preserves whatever link it
-		// already had; this test only asserts the Go-side param, not that
-		// preservation (which is exercised by the SQL COALESCE itself).
+		// The caller asks for threshold 1; the chain says 2, and 2 is stored.
+		mock.ExpectQuery("INSERT INTO webapp.multisig_accounts").
+			WithArgs(sqlmock.AnyArg(), userID, addr, int32(2), "aabbcc", sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 		mock.ExpectQuery("INSERT INTO webapp.multisig_members").
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "delegated", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), validG1, sqlmock.AnyArg(), uuid.NullUUID{}).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
-		// Member B (webauthn, matches the caller's own credential) — must be
-		// linked to the caller's userID.
 		mock.ExpectQuery("INSERT INTO webapp.multisig_members").
-			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "webauthn", sqlmock.AnyArg(), sqlmock.AnyArg(), credentialID, sqlmock.AnyArg(), sqlmock.AnyArg(), uuid.NullUUID{UUID: userID, Valid: true}).
+			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "webauthn", sqlmock.AnyArg(), sqlmock.AnyArg(), passkey.CredentialID, sqlmock.AnyArg(), sqlmock.AnyArg(), uuid.NullUUID{UUID: userID, Valid: true}).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 		mock.ExpectCommit()
 
-		result, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", []RegisterMemberInput{
-			{Type: "delegated", GAddress: validG1},
-			{Type: "webauthn", KeyDataHex: testWebauthnKeyDataHex(), CredentialID: credentialID},
-		})
+		result, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 1, "aabbcc", members, []string{passkey.CredentialID})
 		require.NoError(t, err)
+		assert.Equal(t, 2, result.Threshold)
 		require.Len(t, result.Members, 2)
 		assert.Equal(t, result.Members[1].ID, result.MemberID)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
+	t.Run("rejects a member who isn't an owner on chain", func(t *testing.T) {
+		svc, mock := withChain(t, chainWith(t, 2, delegatedOwner(randomGAddress(t)), passkey))
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", members, []string{passkey.CredentialID})
+		require.ErrorIs(t, err, ErrMultisigAccountSignerValidation)
+		assert.NoError(t, mock.ExpectationsWereMet(), "nothing may be written")
+	})
+
+	t.Run("rejects a session that hasn't proved an owner passkey", func(t *testing.T) {
+		svc, mock := withChain(t, chainWith(t, 2, delegatedOwner(validG1), passkey))
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", members, []string{"someone-elses-credential"})
+		require.ErrorIs(t, err, ErrMultisigOwnerNotProved)
+		assert.NoError(t, mock.ExpectationsWereMet(), "nothing may be written")
+	})
+
+	t.Run("a failed chain read is not reported as not-an-owner", func(t *testing.T) {
+		svc, _ := withChain(t, &fakeMultisigChain{err: fmt.Errorf("%w: boom", ErrChainUnavailable)})
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", members, []string{passkey.CredentialID})
+		require.ErrorIs(t, err, ErrChainUnavailable)
+		assert.NotErrorIs(t, err, ErrMultisigOwnerNotProved)
+	})
+
+	t.Run("an account that isn't a multisig is rejected", func(t *testing.T) {
+		svc, _ := withChain(t, &fakeMultisigChain{err: ErrNotMultisig})
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 2, "aabbcc", members, []string{passkey.CredentialID})
+		require.ErrorIs(t, err, ErrMultisigAccountSignerValidation)
+	})
+
 	t.Run("too few members", func(t *testing.T) {
 		svc, _ := newMockMultisigAccountsService(t, nil)
-		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 1, "aabbcc", []RegisterMemberInput{
-			{Type: "delegated", GAddress: validG1},
-		})
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), addr, 1, "aabbcc", members[:1], nil)
 		require.ErrorIs(t, err, ErrMultisigAccountSignerValidation)
 	})
 
 	t.Run("missing smart account address", func(t *testing.T) {
 		svc, _ := newMockMultisigAccountsService(t, nil)
-		_, err := svc.RegisterAccount(context.Background(), userID.String(), "", 2, "aabbcc", []RegisterMemberInput{
-			{Type: "delegated", GAddress: validG1},
-			{Type: "delegated", GAddress: validG2},
-		})
+		_, err := svc.RegisterAccount(context.Background(), userID.String(), "", 2, "aabbcc", members, nil)
 		require.ErrorIs(t, err, ErrMultisigAccountSignerValidation)
 	})
+}
+
+func TestNormalizeCredentialID(t *testing.T) {
+	assert.Equal(t, "ab-_cd", normalizeCredentialID("ab+/cd=="))
+	assert.Equal(t, normalizeCredentialID("ab-_cd"), normalizeCredentialID("ab+/cd"))
 }

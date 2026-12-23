@@ -15,6 +15,10 @@ import (
 type Querier interface {
 	BackupExists(ctx context.Context, userID uuid.UUID) (bool, error)
 	CancelCosignRequest(ctx context.Context, id uuid.UUID) error
+	// Moves a draft to 'deploying' so no member can join or be removed while it
+	// deploys. A draft left in 'deploying' by a crash can be claimed again: the
+	// deploy itself is idempotent.
+	ClaimMultisigDraftForDeploy(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	ConsumeSignPayload(ctx context.Context, id string) (WebappSignPayload, error)
 	CountUnreadNotifications(ctx context.Context, userID uuid.NullUUID) (int64, error)
 	CountUnreadNotificationsForWallet(ctx context.Context, walletAddress sql.NullString) (int64, error)
@@ -169,10 +173,68 @@ type Querier interface {
 	MarkNotificationReadForWallet(ctx context.Context, arg MarkNotificationReadForWalletParams) (int64, error)
 	MarkSmartAccountDeployed(ctx context.Context, smartAccountAddress string) error
 	MarkWebappNotificationRead(ctx context.Context, arg MarkWebappNotificationReadParams) (int64, error)
+	MsigClaimProposalSubmit(ctx context.Context, arg MsigClaimProposalSubmitParams) (uuid.UUID, error)
+	MsigClearWalletThreshold(ctx context.Context, arg MsigClearWalletThresholdParams) error
+	MsigConsumeNonce(ctx context.Context, arg MsigConsumeNonceParams) (MsigSignerNonce, error)
+	MsigDefaultSignersForWallets(ctx context.Context, addresses string) ([]MsigDefaultSignersForWalletsRow, error)
+	MsigDeleteApproval(ctx context.Context, arg MsigDeleteApprovalParams) error
+	MsigDeleteDraftOwner(ctx context.Context, arg MsigDeleteDraftOwnerParams) (int64, error)
+	MsigDeleteOldNonces(ctx context.Context, expiresAt int64) error
+	MsigDeleteProvedSigners(ctx context.Context, arg MsigDeleteProvedSignersParams) error
+	MsigDeleteRejection(ctx context.Context, arg MsigDeleteRejectionParams) error
+	MsigDeleteWalletSigners(ctx context.Context, smartAccountAddress string) error
+	MsigGetDraft(ctx context.Context, id uuid.UUID) (MsigDraft, error)
+	MsigGetDraftForUpdate(ctx context.Context, id uuid.UUID) (MsigDraft, error)
+	MsigGetInviteByTokenHash(ctx context.Context, tokenHash string) (MsigInvite, error)
+	MsigGetProposal(ctx context.Context, id uuid.UUID) (MsigProposal, error)
+	MsigGetProposalForUpdate(ctx context.Context, id uuid.UUID) (MsigProposal, error)
+	MsigGetWallet(ctx context.Context, address string) (MsigWallet, error)
+	MsigInsertDraft(ctx context.Context, arg MsigInsertDraftParams) error
+	MsigInsertDraftOwner(ctx context.Context, arg MsigInsertDraftOwnerParams) error
+	MsigInsertInvite(ctx context.Context, arg MsigInsertInviteParams) error
+	// Shared multisig service (migration 000037). See msig_*.go.
+	MsigInsertNonce(ctx context.Context, arg MsigInsertNonceParams) error
+	MsigInsertProposal(ctx context.Context, arg MsigInsertProposalParams) error
+	MsigInsertRejection(ctx context.Context, arg MsigInsertRejectionParams) error
+	MsigInsertWalletSigner(ctx context.Context, arg MsigInsertWalletSignerParams) error
+	MsigListApprovals(ctx context.Context, proposalID uuid.UUID) ([]MsigApproval, error)
+	MsigListApprovalsForProposals(ctx context.Context, ids string) ([]MsigApproval, error)
+	MsigListDeployingDrafts(ctx context.Context) ([]MsigDraft, error)
+	MsigListDraftInvites(ctx context.Context, draftID uuid.NullUUID) ([]MsigInvite, error)
+	MsigListDraftOwners(ctx context.Context, draftID uuid.UUID) ([]MsigDraftOwner, error)
+	MsigListDraftsForSignerKeys(ctx context.Context, signerKeys string) ([]MsigDraft, error)
+	MsigListOwnerLabels(ctx context.Context, address string) ([]MsigListOwnerLabelsRow, error)
+	MsigListProposals(ctx context.Context, arg MsigListProposalsParams) ([]MsigProposal, error)
+	MsigListProvedSigners(ctx context.Context, arg MsigListProvedSignersParams) ([]MsigListProvedSignersRow, error)
+	MsigListRejections(ctx context.Context, proposalID uuid.UUID) ([]MsigRejection, error)
+	MsigListRejectionsForProposals(ctx context.Context, ids string) ([]MsigRejection, error)
+	MsigListSubmittingProposals(ctx context.Context) ([]MsigProposal, error)
+	MsigListWalletInvites(ctx context.Context, walletAddress sql.NullString) ([]MsigInvite, error)
+	MsigListWallets(ctx context.Context, addresses string) ([]MsigWallet, error)
+	MsigNicknameFor(ctx context.Context, arg MsigNicknameForParams) (string, error)
+	MsigOwnerInviteUsedBy(ctx context.Context, arg MsigOwnerInviteUsedByParams) (MsigInvite, error)
+	MsigPasskeyKeysByCredential(ctx context.Context, cred string) ([]string, error)
+	MsigRecordDeployedWallet(ctx context.Context, arg MsigRecordDeployedWalletParams) error
+	MsigRevokeDraftInvite(ctx context.Context, arg MsigRevokeDraftInviteParams) (int64, error)
+	MsigRevokeOpenDraftInvites(ctx context.Context, draftID uuid.NullUUID) error
+	MsigRevokeWalletInvite(ctx context.Context, arg MsigRevokeWalletInviteParams) (int64, error)
+	MsigSetProposalStatus(ctx context.Context, arg MsigSetProposalStatusParams) error
+	MsigSetWalletName(ctx context.Context, arg MsigSetWalletNameParams) error
+	MsigUpdateDraft(ctx context.Context, arg MsigUpdateDraftParams) error
+	MsigUpsertApproval(ctx context.Context, arg MsigUpsertApprovalParams) error
+	MsigUpsertNickname(ctx context.Context, arg MsigUpsertNicknameParams) error
+	MsigUpsertOwnerLabel(ctx context.Context, arg MsigUpsertOwnerLabelParams) error
+	MsigUpsertPasskey(ctx context.Context, arg MsigUpsertPasskeyParams) error
+	MsigUpsertProvedSigner(ctx context.Context, arg MsigUpsertProvedSignerParams) error
+	MsigUpsertWalletChainState(ctx context.Context, arg MsigUpsertWalletChainStateParams) error
+	MsigUseInvite(ctx context.Context, arg MsigUseInviteParams) (MsigInvite, error)
+	MsigWalletAddressesForSignerKeys(ctx context.Context, signerKeys string) ([]string, error)
 	// After the event history the sync needed has expired, queue every known
 	// account for a re-index through the retry set (attempts start at 0).
 	QueueKnownAccountsForSync(ctx context.Context) (int64, error)
 	RecordContextRuleSyncFailure(ctx context.Context, arg RecordContextRuleSyncFailureParams) (int32, error)
+	// Returns a draft whose deploy failed to 'collecting'.
+	ReleaseMultisigDraftDeploy(ctx context.Context, id uuid.UUID) error
 	// Re-points every member row for a given passkey at the user who just proved
 	// ownership of it in a WebAuthn assertion. This is the same linking rule
 	// RegisterAccount applies, triggered at login where it needs no salt and no
@@ -218,6 +280,8 @@ type Querier interface {
 	UpsertBackup(ctx context.Context, arg UpsertBackupParams) error
 	UpsertClientEncryptedBackup(ctx context.Context, arg UpsertClientEncryptedBackupParams) error
 	UpsertEncryptionKey(ctx context.Context, arg UpsertEncryptionKeyParams) (string, error)
+	// The threshold is refreshed from chain on every register. The salt is never
+	// changed once stored: a later caller can't rewrite it.
 	UpsertMultisigAccount(ctx context.Context, arg UpsertMultisigAccountParams) (uuid.UUID, error)
 	UpsertMultisigApprovalDelegatedBegin(ctx context.Context, arg UpsertMultisigApprovalDelegatedBeginParams) (uuid.UUID, error)
 	UpsertMultisigApprovalWebauthn(ctx context.Context, arg UpsertMultisigApprovalWebauthnParams) (uuid.UUID, error)

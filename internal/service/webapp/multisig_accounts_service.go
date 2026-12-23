@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -21,7 +22,16 @@ var (
 	// ErrMultisigAccountDuplicateSigner is returned when the same signer key
 	// material appears more than once in a one-shot signer list.
 	ErrMultisigAccountDuplicateSigner = errors.New("duplicate multisig account signer")
+	// ErrMultisigOwnerNotProved is returned when the session hasn't proved
+	// any key that is a current on-chain owner of the wallet.
+	ErrMultisigOwnerNotProved = errors.New("prove one of this wallet's owner keys first")
 )
+
+// multisigChainReading reads a multisig wallet's owners and threshold from
+// chain. *MultisigChainReader implements it.
+type multisigChainReading interface {
+	Read(ctx context.Context, account string) (MultisigChainConfig, error)
+}
 
 // minAccountSigners mirrors the draft flow's deployability floor: a
 // multisig account needs at least two independent signers to be meaningful.
@@ -76,10 +86,11 @@ type MultisigAccountsService struct {
 	sqlDB   *sql.DB
 	q       *db.Queries
 	factory smartAccountFactory
+	chain   multisigChainReading
 }
 
-func NewMultisigAccountsService(sqlDB *sql.DB, q *db.Queries, factory smartAccountFactory) *MultisigAccountsService {
-	return &MultisigAccountsService{sqlDB: sqlDB, q: q, factory: factory}
+func NewMultisigAccountsService(sqlDB *sql.DB, q *db.Queries, factory smartAccountFactory, chain multisigChainReading) *MultisigAccountsService {
+	return &MultisigAccountsService{sqlDB: sqlDB, q: q, factory: factory, chain: chain}
 }
 
 // ListAccounts returns every multisig account userID can sign for — i.e.
@@ -297,22 +308,18 @@ func (s *MultisigAccountsService) DeployParams(ctx context.Context, threshold in
 
 // ── register (persist) ───────────────────────────────────────────────────────
 
-// RegisterAccount upserts a MultisigAccount row and each of its
-// MultisigMembers, in a single transaction. Ports
-// POST /api/multisig/accounts/register.
+// RegisterAccount records a deployed multisig wallet so it appears in List.
+// Ports POST /api/multisig/accounts/register.
 //
-// Members are upserted by signer identity (credential_id / g_address)
-// rather than deleted-and-reinserted, so a second caller registering the
-// same account can't erase a member link a previous caller already
-// established — see UpsertMultisigMemberByCredential/ByGAddress. The
-// calling session is linked to whichever submitted member matches one of
-// its own registered WebAuthn credentials (delegated/g_address members
-// have no equivalent proof-of-ownership channel here, so they can only be
-// linked at draft join/deploy time).
-func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, smartAccountAddress string, threshold int, accountSaltHex string, members []RegisterMemberInput) (MultisigAccountSummary, error) {
-	if threshold < 1 {
-		return MultisigAccountSummary{}, fmt.Errorf("%w: threshold must be at least 1", ErrMultisigAccountSignerValidation)
-	}
+// The chain decides who the owners are and what the threshold is (spec D3):
+// the caller's threshold is ignored, and every submitted member must be a
+// current owner on the wallet's Default rule. The session must have proved a
+// passkey that is one of those owners, so a stranger can't overwrite another
+// wallet's record. A stored salt is never changed (see UpsertMultisigAccount).
+//
+// Members are upserted by signer identity rather than deleted and
+// reinserted, so a second registration can't erase an existing member link.
+func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, smartAccountAddress string, _ int, accountSaltHex string, members []RegisterMemberInput, provedCredentialIDs []string) (MultisigAccountSummary, error) {
 	if smartAccountAddress == "" {
 		return MultisigAccountSummary{}, fmt.Errorf("%w: smartAccountAddress is required", ErrMultisigAccountSignerValidation)
 	}
@@ -322,13 +329,46 @@ func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, s
 	if len(members) < minAccountSigners {
 		return MultisigAccountSummary{}, fmt.Errorf("%w: at least %d members are required", ErrMultisigAccountSignerValidation, minAccountSigners)
 	}
-	if threshold > len(members) {
-		return MultisigAccountSummary{}, fmt.Errorf("%w: threshold cannot exceed the number of members", ErrMultisigAccountSignerValidation)
-	}
 
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return MultisigAccountSummary{}, fmt.Errorf("parse user id: %w", err)
+	}
+
+	chain, err := s.chain.Read(ctx, smartAccountAddress)
+	if err != nil {
+		if errors.Is(err, ErrNotMultisig) {
+			return MultisigAccountSummary{}, fmt.Errorf("%w: %v", ErrMultisigAccountSignerValidation, err)
+		}
+		return MultisigAccountSummary{}, err
+	}
+	threshold := int(chain.Threshold)
+
+	// Every submitted member must be an owner on chain.
+	for i, m := range members {
+		key, ok := registerMemberSignerKey(m)
+		if !ok {
+			return MultisigAccountSummary{}, fmt.Errorf("%w: member %d has no usable key", ErrMultisigAccountSignerValidation, i)
+		}
+		if _, ok := chain.Owner(key); !ok {
+			return MultisigAccountSummary{}, fmt.Errorf("%w: member %d is not an owner of this wallet on chain", ErrMultisigAccountSignerValidation, i)
+		}
+	}
+
+	// The session must have proved a passkey that owns this wallet.
+	proved := make(map[string]bool, len(provedCredentialIDs))
+	for _, id := range provedCredentialIDs {
+		proved[normalizeCredentialID(id)] = true
+	}
+	callerOwns := false
+	for _, o := range chain.Owners {
+		if o.Kind == OwnerKindWebauthn && proved[normalizeCredentialID(o.CredentialID)] {
+			callerOwns = true
+			break
+		}
+	}
+	if !callerOwns {
+		return MultisigAccountSummary{}, ErrMultisigOwnerNotProved
 	}
 
 	ownCredentials, err := s.q.ListWebauthnCredentialsForUser(ctx, uid)
@@ -337,7 +377,7 @@ func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, s
 	}
 	ownCredentialIDs := make(map[string]bool, len(ownCredentials))
 	for _, c := range ownCredentials {
-		ownCredentialIDs[c.CredentialID] = true
+		ownCredentialIDs[normalizeCredentialID(c.CredentialID)] = true
 	}
 
 	tx, err := s.sqlDB.BeginTx(ctx, nil)
@@ -363,7 +403,7 @@ func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, s
 	result := make([]MultisigAccountMember, len(members))
 	var callerMemberID string
 	for i, m := range members {
-		linkCaller := m.Type == "webauthn" && m.CredentialID != "" && ownCredentialIDs[m.CredentialID]
+		linkCaller := m.Type == "webauthn" && m.CredentialID != "" && ownCredentialIDs[normalizeCredentialID(m.CredentialID)]
 		memberUserID := uuid.NullUUID{}
 		if linkCaller {
 			memberUserID = uuid.NullUUID{UUID: uid, Valid: true}
@@ -418,4 +458,30 @@ func (s *MultisigAccountsService) RegisterAccount(ctx context.Context, userID, s
 		Members:             result,
 		MemberID:            callerMemberID,
 	}, nil
+}
+
+// registerMemberSignerKey returns the spec signer key for a register member.
+func registerMemberSignerKey(m RegisterMemberInput) (string, bool) {
+	switch m.Type {
+	case "webauthn":
+		if m.KeyDataHex == "" {
+			return "", false
+		}
+		return OwnerKindWebauthn + ":" + normalizeHex(m.KeyDataHex), true
+	case "delegated":
+		if m.GAddress == "" {
+			return "", false
+		}
+		return OwnerKindDelegated + ":" + m.GAddress, true
+	}
+	return "", false
+}
+
+// normalizeCredentialID maps a credential id in base64 or base64url, with or
+// without padding, to unpadded base64url, so ids from different sources
+// compare equal.
+func normalizeCredentialID(id string) string {
+	id = strings.TrimRight(id, "=")
+	id = strings.ReplaceAll(id, "+", "-")
+	return strings.ReplaceAll(id, "/", "_")
 }

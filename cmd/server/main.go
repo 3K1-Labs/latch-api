@@ -99,7 +99,7 @@ func main() {
 	}
 	// Keeps webapp.context_rules in step with on-chain rule events.
 	if cfg.ContextRuleSyncEnabled {
-		go runContextRuleSync(ctx, jobs.contextRuleSync, jobs.multisigReconcile, cfg.ContextRuleSyncInterval)
+		go runContextRuleSync(ctx, jobs.contextRuleSync, jobs.multisigReconcile, jobs.msig, cfg.ContextRuleSyncInterval)
 	}
 
 	srv := &http.Server{
@@ -162,7 +162,7 @@ func runCleanupScheduler(ctx context.Context, svc *service.CleanupService, inter
 // runContextRuleSync sweeps rule events every interval until ctx is
 // cancelled, then reconciles multisig signer/threshold changes still waiting
 // on their transaction.
-func runContextRuleSync(ctx context.Context, sync *webapp.ContextRuleSync, multisig *webapp.MultisigProposalService, interval time.Duration) {
+func runContextRuleSync(ctx context.Context, sync *webapp.ContextRuleSync, multisig *webapp.MultisigProposalService, msig *webapp.MsigService, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -181,6 +181,15 @@ func runContextRuleSync(ctx context.Context, sync *webapp.ContextRuleSync, multi
 			}
 			if multisig != nil {
 				reconcileMultisig(ctx, multisig, interval)
+			}
+			if msig != nil {
+				runCtx, cancel := context.WithTimeout(ctx, interval)
+				if n, err := msig.ReconcileDeployingDrafts(runCtx); err != nil {
+					slog.Error("multisig v2 deploy reconcile failed", "err", err)
+				} else if n > 0 {
+					slog.Info("multisig v2 deploys finished", "count", n)
+				}
+				cancel()
 			}
 		}
 	}

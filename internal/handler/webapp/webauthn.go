@@ -555,22 +555,30 @@ func (h *WebAuthnHandler) AuthenticationFinish(c *gin.Context) {
 		// account_signers index before failing.
 		fallbackAddress, fallbackErr := h.accountSignerSvc.ResolveByCredentialID(c.Request.Context(), cred.CredentialID)
 		if fallbackErr != nil {
-			slog.Error("get smart account for authenticated credential", "userID", userID, "err", err)
-			webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "credential verified, but no smart account mapping exists")
-			return
+			// A passkey made only to join a multisig owns no personal wallet,
+			// but it is still a valid key: sign in with no personal wallet
+			// rather than fail (backend guide F9).
+			ownKeyDataHex, keyErr := h.webauthnSvc.GetCredentialKeyDataHex(c.Request.Context(), cred.CredentialID)
+			if keyErr != nil {
+				slog.Error("get smart account for authenticated credential", "userID", userID, "err", err, "keyErr", keyErr)
+				webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "credential verified, but no smart account mapping exists")
+				return
+			}
+			smartAccountAddress, keyDataHex, deployed = "", ownKeyDataHex, false
+		} else {
+			// A WebAuthn assertion carries no public key, so the client can't
+			// reconstruct this credential's own keyDataHex itself (R16) — without
+			// this, the client would build auth entries with the *account's*
+			// keyDataHex (the original credential's) while signing with this one,
+			// which fails on-chain as an opaque "Unauthorized function call".
+			fallbackKeyDataHex, keyErr := h.webauthnSvc.GetCredentialKeyDataHex(c.Request.Context(), cred.CredentialID)
+			if keyErr != nil {
+				slog.Error("get backup signer key data", "userID", userID, "err", keyErr)
+				webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "internal error")
+				return
+			}
+			smartAccountAddress, keyDataHex, deployed = fallbackAddress, fallbackKeyDataHex, true
 		}
-		// A WebAuthn assertion carries no public key, so the client can't
-		// reconstruct this credential's own keyDataHex itself (R16) — without
-		// this, the client would build auth entries with the *account's*
-		// keyDataHex (the original credential's) while signing with this one,
-		// which fails on-chain as an opaque "Unauthorized function call".
-		fallbackKeyDataHex, keyErr := h.webauthnSvc.GetCredentialKeyDataHex(c.Request.Context(), cred.CredentialID)
-		if keyErr != nil {
-			slog.Error("get backup signer key data", "userID", userID, "err", keyErr)
-			webappx.Fail(c, http.StatusInternalServerError, webappx.ErrInternal, "internal error")
-			return
-		}
-		smartAccountAddress, keyDataHex, deployed = fallbackAddress, fallbackKeyDataHex, true
 	}
 
 	// §2: only the credential that just verified — this session's proved set
@@ -592,7 +600,8 @@ func (h *WebAuthnHandler) AuthenticationFinish(c *gin.Context) {
 	}
 
 	webappx.Success(c, http.StatusOK, gin.H{
-		"smartAccountAddress": smartAccountAddress,
+		// null for a passkey with no personal wallet (one made to join a multisig).
+		"smartAccountAddress": nilIfEmpty(smartAccountAddress),
 		"keyDataHex":          keyDataHex,
 		"deployed":            deployed,
 		"activeCredentialId":  cred.CredentialID,

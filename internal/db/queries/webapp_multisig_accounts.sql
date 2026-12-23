@@ -1,9 +1,10 @@
 -- name: UpsertMultisigAccount :one
 INSERT INTO webapp.multisig_accounts (id, user_id, smart_account_address, threshold, account_salt_hex, created_at)
 VALUES ($1, $2, $3, $4, $5, $6)
+-- The threshold is refreshed from chain on every register. The salt is never
+-- changed once stored: a later caller can't rewrite it.
 ON CONFLICT (smart_account_address) DO UPDATE SET
-  threshold        = EXCLUDED.threshold,
-  account_salt_hex = EXCLUDED.account_salt_hex
+  threshold = EXCLUDED.threshold
 RETURNING id;
 
 -- name: GetMultisigAccountByAddress :one

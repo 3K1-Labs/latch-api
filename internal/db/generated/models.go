@@ -64,6 +64,141 @@ type CredentialBackup struct {
 	ClientEncryptedBlob sql.NullString `json:"client_encrypted_blob"`
 }
 
+type MsigApproval struct {
+	ProposalID           uuid.UUID      `json:"proposal_id"`
+	SignerKey            string         `json:"signer_key"`
+	Kind                 string         `json:"kind"`
+	SignatureHex         sql.NullString `json:"signature_hex"`
+	DelegatedTemplateXdr sql.NullString `json:"delegated_template_xdr"`
+	DelegatedSignedEntry sql.NullString `json:"delegated_signed_entry"`
+	ApprovedAt           sql.NullInt64  `json:"approved_at"`
+}
+
+type MsigDraft struct {
+	ID               uuid.UUID      `json:"id"`
+	Name             string         `json:"name"`
+	Network          string         `json:"network"`
+	Status           string         `json:"status"`
+	CreatorSignerKey string         `json:"creator_signer_key"`
+	Threshold        sql.NullInt32  `json:"threshold"`
+	SaltHex          sql.NullString `json:"salt_hex"`
+	ConfigHash       sql.NullString `json:"config_hash"`
+	PredictedAddress sql.NullString `json:"predicted_address"`
+	Address          sql.NullString `json:"address"`
+	DeployError      sql.NullString `json:"deploy_error"`
+	CreatedAt        int64          `json:"created_at"`
+	UpdatedAt        int64          `json:"updated_at"`
+	ExpiresAt        int64          `json:"expires_at"`
+}
+
+type MsigDraftOwner struct {
+	DraftID   uuid.UUID      `json:"draft_id"`
+	SignerKey string         `json:"signer_key"`
+	Label     sql.NullString `json:"label"`
+	JoinedAt  int64          `json:"joined_at"`
+}
+
+type MsigInvite struct {
+	ID              uuid.UUID      `json:"id"`
+	Type            string         `json:"type"`
+	DraftID         uuid.NullUUID  `json:"draft_id"`
+	WalletAddress   sql.NullString `json:"wallet_address"`
+	TokenHash       string         `json:"token_hash"`
+	Label           sql.NullString `json:"label"`
+	InvitedBy       string         `json:"invited_by"`
+	Status          string         `json:"status"`
+	ExpiresAt       int64          `json:"expires_at"`
+	UsedBySignerKey sql.NullString `json:"used_by_signer_key"`
+	UsedAt          sql.NullInt64  `json:"used_at"`
+	CreatedAt       int64          `json:"created_at"`
+}
+
+type MsigNickname struct {
+	Address   string `json:"address"`
+	SignerKey string `json:"signer_key"`
+	Nickname  string `json:"nickname"`
+}
+
+type MsigOwnerLabel struct {
+	Address   string `json:"address"`
+	SignerKey string `json:"signer_key"`
+	Label     string `json:"label"`
+}
+
+type MsigPasskey struct {
+	CredentialID string `json:"credential_id"`
+	KeyDataHex   string `json:"key_data_hex"`
+	CreatedAt    int64  `json:"created_at"`
+}
+
+type MsigProposal struct {
+	ID                   uuid.UUID       `json:"id"`
+	WalletAddress        string          `json:"wallet_address"`
+	Network              string          `json:"network"`
+	Status               string          `json:"status"`
+	OperationJson        json.RawMessage `json:"operation_json"`
+	CreatedBy            string          `json:"created_by"`
+	Threshold            int32           `json:"threshold"`
+	TxXdr                string          `json:"tx_xdr"`
+	AuthEntriesJson      json.RawMessage `json:"auth_entries_json"`
+	WalletAuthEntryIndex int32           `json:"wallet_auth_entry_index"`
+	ContextRuleIdsJson   json.RawMessage `json:"context_rule_ids_json"`
+	AuthDigestHex        string          `json:"auth_digest_hex"`
+	ValidUntilLedger     int64           `json:"valid_until_ledger"`
+	ReplacesProposalID   uuid.NullUUID   `json:"replaces_proposal_id"`
+	TxHash               sql.NullString  `json:"tx_hash"`
+	FailureReason        sql.NullString  `json:"failure_reason"`
+	SubmitStartedAt      sql.NullInt64   `json:"submit_started_at"`
+	CreatedAt            int64           `json:"created_at"`
+	UpdatedAt            int64           `json:"updated_at"`
+}
+
+type MsigProvedSigner struct {
+	SessionKind string `json:"session_kind"`
+	SessionRef  string `json:"session_ref"`
+	SignerKey   string `json:"signer_key"`
+	ProvedAt    int64  `json:"proved_at"`
+	ExpiresAt   int64  `json:"expires_at"`
+}
+
+type MsigRejection struct {
+	ProposalID uuid.UUID `json:"proposal_id"`
+	SignerKey  string    `json:"signer_key"`
+	RejectedAt int64     `json:"rejected_at"`
+}
+
+type MsigSignerNonce struct {
+	NonceHex    string        `json:"nonce_hex"`
+	SessionKind string        `json:"session_kind"`
+	SessionRef  string        `json:"session_ref"`
+	Signer      string        `json:"signer"`
+	Network     string        `json:"network"`
+	Purpose     string        `json:"purpose"`
+	ContextID   string        `json:"context_id"`
+	ExpiresAt   int64         `json:"expires_at"`
+	ConsumedAt  sql.NullInt64 `json:"consumed_at"`
+}
+
+type MsigWallet struct {
+	Address       string         `json:"address"`
+	Threshold     sql.NullInt32  `json:"threshold"`
+	DefaultRuleID sql.NullInt64  `json:"default_rule_id"`
+	Name          sql.NullString `json:"name"`
+	SaltHex       sql.NullString `json:"salt_hex"`
+	IndexedLedger int64          `json:"indexed_ledger"`
+	CreatedAt     sql.NullInt64  `json:"created_at"`
+	UpdatedAt     int64          `json:"updated_at"`
+}
+
+type MsigWalletSigner struct {
+	SmartAccountAddress string         `json:"smart_account_address"`
+	RuleID              int64          `json:"rule_id"`
+	SignerKey           string         `json:"signer_key"`
+	CredentialID        sql.NullString `json:"credential_id"`
+	IsDefaultRule       bool           `json:"is_default_rule"`
+	IndexedLedger       int64          `json:"indexed_ledger"`
+}
+
 type Notification struct {
 	ID            uuid.UUID             `json:"id"`
 	UserID        uuid.NullUUID         `json:"user_id"`
