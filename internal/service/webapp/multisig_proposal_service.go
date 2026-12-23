@@ -473,11 +473,17 @@ func (s *MultisigProposalService) simulateAndExtract(ctx context.Context, smartA
 	if err != nil {
 		return builtProposalArtifacts{}, "", fmt.Errorf("discover context rule: %w", err)
 	}
+	built, err := s.simulateWithRule(ctx, smartAccountAddress, op, contextRuleID, multisigAuthLedgerTTL)
+	return built, discovery, err
+}
 
+// simulateWithRule is simulateAndExtract for a rule the caller has already
+// chosen, with the given auth expiry in ledgers.
+func (s *MultisigProposalService) simulateWithRule(ctx context.Context, smartAccountAddress string, op proposalOperation, contextRuleID, ttlLedgers uint32) (builtProposalArtifacts, error) {
 	bundlerG := s.bundler.PublicKey()
 	seq, err := s.soroban.GetAccountLedgerSequence(ctx, s.rpcURL, bundlerG)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("fetch bundler sequence: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("fetch bundler sequence: %w", err)
 	}
 
 	buildTx := func(auth []xdr.SorobanAuthorizationEntry, sorobanData *xdr.SorobanTransactionData) (*txnbuild.Transaction, error) {
@@ -500,29 +506,29 @@ func (s *MultisigProposalService) simulateAndExtract(ctx context.Context, smartA
 
 	simTx, err := buildTx(nil, nil)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("build simulate tx: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("build simulate tx: %w", err)
 	}
 	simTxB64, err := simTx.Base64()
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("encode simulate tx: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("encode simulate tx: %w", err)
 	}
 
 	sim, err := s.soroban.SimulateTransaction(ctx, s.rpcURL, simTxB64, service.RPCResourceConfig{})
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("simulate operation: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("simulate operation: %w", err)
 	}
 	if sim.Error != "" {
-		return builtProposalArtifacts{}, "", fmt.Errorf("operation simulation failed: %s", sim.Error)
+		return builtProposalArtifacts{}, fmt.Errorf("operation simulation failed: %s", sim.Error)
 	}
 	if len(sim.Results) == 0 {
-		return builtProposalArtifacts{}, "", fmt.Errorf("simulation returned no results")
+		return builtProposalArtifacts{}, fmt.Errorf("simulation returned no results")
 	}
 
 	entries, err := normalizeAuthEntries(sim.Results[0].Auth)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("normalize auth entries: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("normalize auth entries: %w", err)
 	}
-	validUntilLedger := setAddressCredentialExpiration(entries, sim.LatestLedger, multisigAuthLedgerTTL)
+	validUntilLedger := setAddressCredentialExpiration(entries, sim.LatestLedger, ttlLedgers)
 
 	smartAccountAuthEntryIndex := -1
 	for i, e := range entries {
@@ -532,38 +538,38 @@ func (s *MultisigProposalService) simulateAndExtract(ctx context.Context, smartA
 		}
 	}
 	if smartAccountAuthEntryIndex < 0 {
-		return builtProposalArtifacts{}, "", fmt.Errorf("no smart account auth entry found in simulation result")
+		return builtProposalArtifacts{}, fmt.Errorf("no smart account auth entry found in simulation result")
 	}
 
 	smartAccountEntry := entries[smartAccountAuthEntryIndex]
 	contextRuleIDs := contextRuleIDsForEntry(smartAccountEntry, contextRuleID)
 	signaturePayload, err := hashSorobanAuthPayload(smartAccountEntry, s.networkPassphrase)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("compute signature payload: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("compute signature payload: %w", err)
 	}
 	authDigest, err := computeAuthDigest(smartAccountEntry, s.networkPassphrase, contextRuleIDs)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("compute auth digest: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("compute auth digest: %w", err)
 	}
 
 	var sorobanData xdr.SorobanTransactionData
 	if err := xdr.SafeUnmarshalBase64(sim.TransactionData, &sorobanData); err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("decode soroban transaction data: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("decode soroban transaction data: %w", err)
 	}
 	finalTx, err := buildTx(entries, &sorobanData)
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("build final tx: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("build final tx: %w", err)
 	}
 	finalTxB64, err := finalTx.Base64()
 	if err != nil {
-		return builtProposalArtifacts{}, "", fmt.Errorf("encode final tx: %w", err)
+		return builtProposalArtifacts{}, fmt.Errorf("encode final tx: %w", err)
 	}
 
 	entriesB64 := make([]string, len(entries))
 	for i, e := range entries {
 		b64, err := xdr.MarshalBase64(e)
 		if err != nil {
-			return builtProposalArtifacts{}, "", fmt.Errorf("encode auth entry %d: %w", i, err)
+			return builtProposalArtifacts{}, fmt.Errorf("encode auth entry %d: %w", i, err)
 		}
 		entriesB64[i] = b64
 	}
@@ -576,7 +582,7 @@ func (s *MultisigProposalService) simulateAndExtract(ctx context.Context, smartA
 		AuthDigestHex:              hex.EncodeToString(authDigest[:]),
 		SignaturePayloadHex:        hex.EncodeToString(signaturePayload[:]),
 		ValidUntilLedger:           validUntilLedger,
-	}, discovery, nil
+	}, nil
 }
 
 func decodeAuthEntriesJSON(raw string) ([]string, error) {

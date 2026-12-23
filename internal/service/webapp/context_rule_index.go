@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	db "github.com/latch/backend/internal/db/generated"
 	"github.com/latch/backend/internal/metrics"
@@ -37,6 +38,44 @@ type ContextRuleIndexer struct {
 	sqlDB    *sql.DB
 	q        *db.Queries
 	registry *PolicyRegistry
+
+	// Signer index for the shared multisig service (msig.wallet_signers).
+	// Off until EnableSignerIndex is called.
+	signerIndex      bool
+	webauthnVerifier string
+	ed25519Verifier  string
+	policies         *PolicyReader
+}
+
+// EnableSignerIndex makes IndexAccount also write msig.wallet_signers and a
+// multisig wallet's threshold, in the same transaction as the rules
+// (backend guide B3).
+func (x *ContextRuleIndexer) EnableSignerIndex(webauthnVerifier, ed25519Verifier string, policies *PolicyReader) {
+	x.signerIndex = true
+	x.webauthnVerifier, x.ed25519Verifier, x.policies = webauthnVerifier, ed25519Verifier, policies
+}
+
+// multisigThreshold returns the Default rule and threshold that make the
+// account a multisig wallet: 2+ signers and the threshold policy. ok is
+// false for anything else, including a personal wallet with backup signers
+// (those sit on their own rules, not on the Default rule).
+func (x *ContextRuleIndexer) multisigThreshold(ctx context.Context, account string, rules []ContextRuleSummary, latest uint32) (rule ContextRuleSummary, threshold uint32, ok bool, err error) {
+	for _, r := range rules {
+		if !r.IsDefault || r.IsExpired(latest) || len(r.Signers) < minAccountSigners {
+			continue
+		}
+		for _, p := range r.Policies {
+			if x.registry.Kind(p) != PolicyThreshold {
+				continue
+			}
+			t, err := x.policies.GetThreshold(ctx, p, r.ID, account)
+			if err != nil {
+				return ContextRuleSummary{}, 0, false, err
+			}
+			return r, t, true, nil
+		}
+	}
+	return ContextRuleSummary{}, 0, false, nil
 }
 
 func NewContextRuleIndexer(rules *ContextRulesService, sqlDB *sql.DB, q *db.Queries, registry *PolicyRegistry) *ContextRuleIndexer {
@@ -85,6 +124,18 @@ func (x *ContextRuleIndexer) IndexAccount(ctx context.Context, account string) (
 		backups[uint32(id)] = true
 	}
 
+	var msigRule ContextRuleSummary
+	var msigThreshold uint32
+	isMultisig, thresholdKnown := false, true
+	if x.signerIndex && complete && len(rules) > 0 {
+		msigRule, msigThreshold, isMultisig, err = x.multisigThreshold(ctx, account, rules, uint32(readLedger)) //nolint:gosec // ledger sequences fit in uint32
+		if err != nil {
+			// Index the signers anyway; leave the wallet's threshold as it was.
+			slog.Warn("signer index: threshold read failed", "smartAccountAddress", account, "err", err)
+			thresholdKnown = false
+		}
+	}
+
 	rows := make([]db.UpsertActiveContextRuleParams, 0, len(rules))
 	for _, rule := range rules {
 		row, err := x.indexRow(account, rule, backups)
@@ -122,6 +173,11 @@ func (x *ContextRuleIndexer) IndexAccount(ctx context.Context, account string) (
 	for _, row := range rows {
 		if err := qtx.UpsertActiveContextRule(ctx, row); err != nil {
 			return 0, fmt.Errorf("upsert rule %d for %s: %w", row.RuleID.Int64, account, err)
+		}
+	}
+	if x.signerIndex && complete && len(rules) > 0 {
+		if err := x.writeSignerIndex(ctx, qtx, account, rules, readLedger, msigRule, msigThreshold, isMultisig, thresholdKnown); err != nil {
+			return 0, err
 		}
 	}
 	// An empty read (an RPC that couldn't read the account) wrote nothing,
@@ -547,4 +603,46 @@ func eventAccounts(events []service.SorobanEvent) []string {
 		out = append(out, ev.ContractID)
 	}
 	return out
+}
+
+// writeSignerIndex replaces the account's msig.wallet_signers rows with the
+// live rules' signers and records (or clears) its multisig threshold.
+func (x *ContextRuleIndexer) writeSignerIndex(ctx context.Context, qtx *db.Queries, account string, rules []ContextRuleSummary, readLedger int64, msigRule ContextRuleSummary, threshold uint32, isMultisig, thresholdKnown bool) error {
+	if err := qtx.MsigDeleteWalletSigners(ctx, account); err != nil {
+		return fmt.Errorf("clear signer index for %s: %w", account, err)
+	}
+	latest := uint32(readLedger) //nolint:gosec // ledger sequences fit in uint32
+	for _, rule := range rules {
+		if rule.IsExpired(latest) {
+			continue
+		}
+		for _, sg := range rule.Signers {
+			o := ownerFromSigner(sg, x.webauthnVerifier, x.ed25519Verifier)
+			if err := qtx.MsigInsertWalletSigner(ctx, db.MsigInsertWalletSignerParams{
+				SmartAccountAddress: account,
+				RuleID:              int64(rule.ID),
+				SignerKey:           o.SignerKey,
+				CredentialID:        sql.NullString{String: o.CredentialID, Valid: o.CredentialID != ""},
+				IsDefaultRule:       rule.IsDefault,
+				IndexedLedger:       readLedger,
+			}); err != nil {
+				return fmt.Errorf("index signer of rule %d for %s: %w", rule.ID, account, err)
+			}
+		}
+	}
+	now := time.Now().UnixMilli()
+	switch {
+	case !thresholdKnown:
+		return nil
+	case isMultisig:
+		return qtx.MsigUpsertWalletChainState(ctx, db.MsigUpsertWalletChainStateParams{
+			Address:       account,
+			Threshold:     sql.NullInt32{Int32: int32(threshold), Valid: true}, //nolint:gosec // thresholds are at most the signer count
+			DefaultRuleID: sql.NullInt64{Int64: int64(msigRule.ID), Valid: true},
+			IndexedLedger: readLedger,
+			UpdatedAt:     now,
+		})
+	default:
+		return qtx.MsigClearWalletThreshold(ctx, db.MsigClearWalletThresholdParams{Address: account, UpdatedAt: now})
+	}
 }
