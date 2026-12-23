@@ -121,6 +121,12 @@ type Querier interface {
 	ListMultisigDraftMembersForDraft(ctx context.Context, draftID uuid.UUID) ([]WebappMultisigDraftMember, error)
 	ListMultisigMembersForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]WebappMultisigMember, error)
 	ListMultisigProposalsWithApprovalCountForAccount(ctx context.Context, multisigAccountID uuid.UUID) ([]ListMultisigProposalsWithApprovalCountForAccountRow, error)
+	// The type filter in the list and count queries hides kinds the inbox no
+	// longer shows. Money moving belongs to the wallet's own history, and the
+	// cosign kinds were only ever recorded for the person who acted.
+	// funding_completed is still written, as its dedupe_key keeps its push to one
+	// per deposit; the other five are no longer written. Keep the four copies of
+	// the list the same.
 	// cursor is the created_at of the last row the caller already has; pass NULL
 	// for the first page. Keyset pagination, not OFFSET, so paging stays cheap as
 	// a user's history grows.

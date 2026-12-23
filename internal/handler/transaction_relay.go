@@ -46,15 +46,13 @@ type TransactionRelayHandler struct {
 	txSvc    transactionRelayService
 	policy   bundlerPolicyService
 	auditSvc auditService
-	notifSvc notificationService
 }
 
-func NewTransactionRelayHandler(txSvc transactionRelayService, policy bundlerPolicyService, auditSvc auditService, notifSvc notificationService) *TransactionRelayHandler {
+func NewTransactionRelayHandler(txSvc transactionRelayService, policy bundlerPolicyService, auditSvc auditService) *TransactionRelayHandler {
 	return &TransactionRelayHandler{
 		txSvc:    txSvc,
 		policy:   policy,
 		auditSvc: auditSvc,
-		notifSvc: notifSvc,
 	}
 }
 
@@ -108,8 +106,6 @@ type submitTransactionRequest struct {
 // @Router       /v1/transaction/submit [post]
 func (h *TransactionRelayHandler) Submit(c *gin.Context) {
 	userID := middleware.UserIDFromContext(c.Request.Context())
-	scope := middleware.ScopeFromContext(c.Request.Context())
-
 	var req submitTransactionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpx.Fail(c, http.StatusBadRequest, httpx.ErrValidation, "invalid request body")
@@ -171,11 +167,6 @@ func (h *TransactionRelayHandler) Submit(c *gin.Context) {
 		"status":  result.Status,
 		"network": string(network),
 	})
-	if err := h.notifSvc.Notify(c.Request.Context(), userID, scope, service.NotificationRecord{
-		Type: "transaction_relayed", Title: "Transaction sent", Body: "Your transaction was submitted.",
-	}); err != nil {
-		slog.Error("record transaction relayed notification", "userID", userID, "err", err)
-	}
 
 	httpx.Success(c, http.StatusOK, gin.H{
 		"hash":   result.Hash,
