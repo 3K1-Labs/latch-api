@@ -41,6 +41,10 @@ const (
 	// pay a user-paid transaction's network fee.
 	ErrInsufficientFeeBalance ErrorCode = "INSUFFICIENT_FEE_BALANCE"
 
+	// ErrNetworkFeeTooHigh: the network fee is too high to price right now
+	// (HTTP 503). The wallet's balance is fine; try again later.
+	ErrNetworkFeeTooHigh ErrorCode = "NETWORK_FEE_TOO_HIGH"
+
 	// ErrFeeQuoteStale: the signed maximum fee no longer covers the network
 	// fee, or the wallet changed since the build — rebuild and sign again.
 	ErrFeeQuoteStale ErrorCode = "FEE_QUOTE_STALE"

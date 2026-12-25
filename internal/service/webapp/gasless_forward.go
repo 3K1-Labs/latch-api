@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -37,6 +38,12 @@ var (
 	// ErrFeeRuleNotFound: none of the wallet's context rules lets this
 	// signer authorize the FeeForwarder call, so it can't pay its own fee.
 	ErrFeeRuleNotFound = errors.New("this signer can't authorize the network fee payment for this wallet")
+	// ErrNetworkFeeTooHigh: the network fee couldn't be priced in any fee
+	// token because the relayer refused the quote, which in practice means
+	// the fee is over its cap (testnet's rent surge pushed a plain transfer
+	// to ~37 XLM). The wallet's balance is not the problem, so this must
+	// never read as "add funds".
+	ErrNetworkFeeTooHigh = errors.New("network fees are unusually high right now: try again later")
 )
 
 const (
@@ -124,7 +131,12 @@ func (s *TransactionService) planForward(ctx context.Context, wallet string, tar
 		}
 	}
 	var chosen *service.GaslessQuote
-	var quoteErr error
+	// quoteErr is the last failed quote. refused records a quote the relayer
+	// turned down as an invalid request, and priced that some token got a
+	// price: a refusal with nothing priced means the fee itself can't be
+	// paid, whatever the wallet holds.
+	var quoteErr, refused error
+	priced := false
 	for _, t := range tokens {
 		hi, lo, err := s.balanceOf(ctx, t.Contract, wallet)
 		if err != nil {
@@ -146,15 +158,22 @@ func (s *TransactionService) planForward(ctx context.Context, wallet string, tar
 		q, err := s.gasless.Quote(ctx, t.Contract, forwardResourceFactor*resourceFee)
 		if err != nil {
 			quoteErr = err // e.g. no XLM/USD price for USDC: try the next token
+			if feeOutOfRange(err) {
+				refused = err
+			}
 			slog.Warn("gasless forward: fee token quote failed", "token", t.Symbol, "err", err)
 			continue
 		}
+		priced = true
 		if spare.Cmp(big.NewInt(q.MaxFeeAmount)) >= 0 {
 			chosen = &q
 			break
 		}
 	}
 	if chosen == nil {
+		if refused != nil && !priced {
+			return forwardWrap{}, fmt.Errorf("%w (%v)", ErrNetworkFeeTooHigh, refused)
+		}
 		if quoteErr != nil && errors.Is(quoteErr, service.ErrGaslessUnavailable) {
 			return forwardWrap{}, fmt.Errorf("quote network fee: %w", quoteErr)
 		}
@@ -216,6 +235,16 @@ func (s *TransactionService) simulateForwardFee(ctx context.Context, cfg service
 		return 0, fmt.Errorf("parse resource fee %q: %w", sim.MinResourceFee, err)
 	}
 	return fee, nil
+}
+
+// feeOutOfRange reports whether a quote failed because the relayer refused
+// it as an invalid request (400 invalid_request). latch-api always sends a
+// well-formed body and a fee token from the relayer's own list, so that
+// leaves the resource fee being over the relayer's cap. Other refusals (a
+// proxy's 403/404, say) are a configuration fault, not the fee.
+func feeOutOfRange(err error) bool {
+	var gerr *service.GaslessError
+	return errors.As(err, &gerr) && gerr.HTTPStatus == http.StatusBadRequest && gerr.Code == "invalid_request"
 }
 
 // forwardHostFunction builds forward(token, 1, maxFee, expiration, target…,

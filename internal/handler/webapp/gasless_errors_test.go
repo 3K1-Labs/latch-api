@@ -28,6 +28,7 @@ func TestFailGasless(t *testing.T) {
 		{"unavailable", fmt.Errorf("submit: %w", service.ErrGaslessUnavailable), true, http.StatusServiceUnavailable, "service_unavailable"},
 		{"pending", fmt.Errorf("submit: %w", service.ErrGaslessPending), true, http.StatusServiceUnavailable, "service_unavailable"},
 		{"fee balance", fmt.Errorf("build: %w", webapp.ErrInsufficientFeeBalance), true, http.StatusBadRequest, "insufficient_fee_balance"},
+		{"fee too high to price", fmt.Errorf("build: %w", webapp.ErrNetworkFeeTooHigh), true, http.StatusServiceUnavailable, "network_fee_too_high"},
 		{"stale quote", fmt.Errorf("submit: %w", webapp.ErrFeeQuoteStale), true, http.StatusConflict, "fee_quote_stale"},
 		{"no fee rule", webapp.ErrFeeRuleNotFound, true, http.StatusBadRequest, "fee_rule_not_found"},
 		{"failure limit", fmt.Errorf("submit: %w", service.ErrGaslessTooManyFailures), true, http.StatusTooManyRequests, "too_many_failed_transactions"},
