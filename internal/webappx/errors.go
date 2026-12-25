@@ -22,6 +22,9 @@ const (
 	// ErrInsufficientFeeBalance is returned (HTTP 400) when the wallet holds
 	// too little XLM or USDC to pay a user-paid transaction's network fee.
 	ErrInsufficientFeeBalance ErrorCode = "insufficient_fee_balance"
+	// ErrNetworkFeeTooHigh is returned (HTTP 503) when the network fee is too
+	// high to price right now. The wallet's balance is fine; try again later.
+	ErrNetworkFeeTooHigh ErrorCode = "network_fee_too_high"
 	// ErrFeeQuoteStale is returned (HTTP 409) when a signed user-paid
 	// transaction's maximum fee no longer covers the network fee, or the
 	// wallet changed since it was built: rebuild and sign again.

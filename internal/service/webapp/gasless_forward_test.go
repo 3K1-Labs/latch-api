@@ -64,6 +64,10 @@ func newForwardService(t *testing.T, g *fakeGasless, rpc *forwardRPC, rules *Con
 	return svc
 }
 
+// refusedQuote is the relayer turning a quote down with a 4xx, as it does
+// when the resource fee is over its cap.
+var refusedQuote = errors.Join(&service.GaslessError{HTTPStatus: 400, Code: "invalid_request", Message: "resource_fee_stroops must be between 0 and 1000000000"}, service.ErrGaslessRefused)
+
 func TestPlanForward_FeeToken(t *testing.T) {
 	wallet := testContractAddress(t)
 	recipient := keypair.MustRandom().Address()
@@ -77,22 +81,32 @@ func TestPlanForward_FeeToken(t *testing.T) {
 		wantToken  string
 		wantErr    error
 		wantSims   []string // fee token of each forward() simulation
+		quoteErrs  map[string]error
 	}{
-		{"XLM first", map[string]int64{fwdXLMSAC: 1_000_000, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdXLMSAC, nil, []string{fwdXLMSAC}},
-		{"USDC when XLM can't cover the fee", map[string]int64{fwdXLMSAC: 100_000, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdUSDCSAC, nil, []string{fwdXLMSAC, fwdUSDCSAC}},
-		{"no XLM: priced and paid in USDC only", map[string]int64{fwdXLMSAC: 0, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdUSDCSAC, nil, []string{fwdUSDCSAC}},
-		{"sending all XLM leaves none for the fee", map[string]int64{fwdXLMSAC: 5_000_000, fwdUSDCSAC: 1_000_000}, nil, fwdXLMSAC, 5_000_000, fwdUSDCSAC, nil, []string{fwdUSDCSAC}},
-		{"sending XLM counts toward the XLM check", map[string]int64{fwdXLMSAC: 5_100_000, fwdUSDCSAC: 1_000_000}, nil, fwdXLMSAC, 5_000_000, fwdUSDCSAC, nil, []string{fwdXLMSAC, fwdUSDCSAC}},
-		{"XLM covers spend plus fee", map[string]int64{fwdXLMSAC: 5_200_000, fwdUSDCSAC: 0}, nil, fwdXLMSAC, 5_000_000, fwdXLMSAC, nil, []string{fwdXLMSAC}},
-		{"neither covers it", map[string]int64{fwdXLMSAC: 10, fwdUSDCSAC: 10}, nil, "", 0, "", ErrInsufficientFeeBalance, nil},
-		{"neither has any", map[string]int64{fwdXLMSAC: 0, fwdUSDCSAC: 0}, nil, "", 0, "", ErrInsufficientFeeBalance, nil},
-		{"unpriced USDC is skipped", map[string]int64{fwdXLMSAC: 10, fwdUSDCSAC: 1_000_000}, map[string]int64{fwdXLMSAC: 140_000}, "", 0, "", service.ErrGaslessUnavailable, nil},
+		{"XLM first", map[string]int64{fwdXLMSAC: 1_000_000, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdXLMSAC, nil, []string{fwdXLMSAC}, nil},
+		{"USDC when XLM can't cover the fee", map[string]int64{fwdXLMSAC: 100_000, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdUSDCSAC, nil, []string{fwdXLMSAC, fwdUSDCSAC}, nil},
+		{"no XLM: priced and paid in USDC only", map[string]int64{fwdXLMSAC: 0, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdUSDCSAC, nil, []string{fwdUSDCSAC}, nil},
+		{"sending all XLM leaves none for the fee", map[string]int64{fwdXLMSAC: 5_000_000, fwdUSDCSAC: 1_000_000}, nil, fwdXLMSAC, 5_000_000, fwdUSDCSAC, nil, []string{fwdUSDCSAC}, nil},
+		{"sending XLM counts toward the XLM check", map[string]int64{fwdXLMSAC: 5_100_000, fwdUSDCSAC: 1_000_000}, nil, fwdXLMSAC, 5_000_000, fwdUSDCSAC, nil, []string{fwdXLMSAC, fwdUSDCSAC}, nil},
+		{"XLM covers spend plus fee", map[string]int64{fwdXLMSAC: 5_200_000, fwdUSDCSAC: 0}, nil, fwdXLMSAC, 5_000_000, fwdXLMSAC, nil, []string{fwdXLMSAC}, nil},
+		{"neither covers it", map[string]int64{fwdXLMSAC: 10, fwdUSDCSAC: 10}, nil, "", 0, "", ErrInsufficientFeeBalance, nil, nil},
+		{"neither has any", map[string]int64{fwdXLMSAC: 0, fwdUSDCSAC: 0}, nil, "", 0, "", ErrInsufficientFeeBalance, nil, nil},
+		{"unpriced USDC is skipped", map[string]int64{fwdXLMSAC: 10, fwdUSDCSAC: 1_000_000}, map[string]int64{fwdXLMSAC: 140_000}, "", 0, "", service.ErrGaslessUnavailable, nil, nil},
+		// The relayer refuses a quote (4xx) when the fee is over its cap. With
+		// nothing priced, that's the fee, not the wallet: never "add funds".
+		{"fee over the cap in every token, wallet funded", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 1_000_000_000}, nil, "", 0, "", ErrNetworkFeeTooHigh, nil, map[string]error{fwdXLMSAC: refusedQuote, fwdUSDCSAC: refusedQuote}},
+		{"XLM refused, no USDC to try", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 0}, nil, "", 0, "", ErrNetworkFeeTooHigh, nil, map[string]error{fwdXLMSAC: refusedQuote}},
+		{"XLM refused, USDC unpriced: still the fee", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 1_000_000}, map[string]int64{}, "", 0, "", ErrNetworkFeeTooHigh, nil, map[string]error{fwdXLMSAC: refusedQuote}},
+		{"XLM refused, USDC priced and covered", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 1_000_000}, nil, "", 0, fwdUSDCSAC, nil, []string{fwdXLMSAC, fwdUSDCSAC}, map[string]error{fwdXLMSAC: refusedQuote}},
+		{"XLM unpriced, USDC refused: still the fee", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 1_000_000}, map[string]int64{}, "", 0, "", ErrNetworkFeeTooHigh, nil, map[string]error{fwdUSDCSAC: refusedQuote}},
+		{"a proxy's 404 is not the fee: old answer stands", map[string]int64{fwdXLMSAC: 1_000_000_000, fwdUSDCSAC: 0}, nil, "", 0, "", ErrInsufficientFeeBalance, nil, map[string]error{fwdXLMSAC: errors.Join(&service.GaslessError{HTTPStatus: 404}, service.ErrGaslessRefused)}},
+		{"XLM priced but short, USDC refused: add funds", map[string]int64{fwdXLMSAC: 10, fwdUSDCSAC: 1_000_000}, nil, "", 0, "", ErrInsufficientFeeBalance, nil, map[string]error{fwdUSDCSAC: refusedQuote}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rpc := withForwardRPC(t, &fakeSorobanRPC{})
 			rpc.balances = tc.balances
-			g := &fakeGasless{quotes: tc.quotes}
+			g := &fakeGasless{quotes: tc.quotes, quoteErrs: tc.quoteErrs}
 			svc := newForwardService(t, g, rpc, defaultContextRulesService(t))
 
 			var spend *big.Int
@@ -102,6 +116,9 @@ func TestPlanForward_FeeToken(t *testing.T) {
 			w, err := svc.planForward(context.Background(), wallet, transferArgs(t, fwdXLMSAC, wallet, recipient, 1), tc.spendToken, spend)
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
+				// The refusal must not leak to handlers that pass raw
+				// relayer refusals on to the caller.
+				assert.NotErrorIs(t, err, service.ErrGaslessRefused)
 				return
 			}
 			require.NoError(t, err)
