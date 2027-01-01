@@ -79,7 +79,7 @@ func newRelayRouter(t *testing.T, svc transactionRelayService) *gin.Engine {
 
 func newRelayRouterWithPolicy(t *testing.T, svc transactionRelayService, policy bundlerPolicyService) *gin.Engine {
 	t.Helper()
-	h := NewTransactionRelayHandler(svc, policy, &stubAudit{}, &stubNotification{})
+	h := NewTransactionRelayHandler(svc, policy, &stubAudit{})
 	r := gin.New()
 	r.POST("/transaction/submit", h.Submit)
 	return r
@@ -180,7 +180,7 @@ func TestTransactionRelay_OtherNetwork(t *testing.T) {
 
 func TestTransactionRelay_BundlerAddress(t *testing.T) {
 	svc := &stubTransactionRelay{bundlerAddress: "GBUNDLER"}
-	h := NewTransactionRelayHandler(svc, &stubBundlerPolicy{}, &stubAudit{}, &stubNotification{})
+	h := NewTransactionRelayHandler(svc, &stubBundlerPolicy{}, &stubAudit{})
 	r := gin.New()
 	r.GET("/transaction/bundler", h.Bundler)
 
@@ -213,20 +213,4 @@ func TestTransactionRelay_PolicyRejectionBlocksSubmit(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 	assert.Zero(t, svc.calls, "the bundler must not pay for a disallowed contract")
 	assert.Contains(t, w.Body.String(), "not eligible")
-}
-
-func TestTransactionRelay_RecordsNotification(t *testing.T) {
-	svc := &stubTransactionRelay{result: webapp.SubmitResult{Hash: "abc123", Status: "SUCCESS"}}
-	notif := &stubNotification{}
-	h := NewTransactionRelayHandler(svc, &stubBundlerPolicy{}, &stubAudit{}, notif)
-	r := gin.New()
-	r.POST("/transaction/submit", h.Submit)
-	entry := validAuthEntryB64(t)
-
-	body := `{"tx_xdr":"AAAA","auth_entries":["` + entry + `"],"network":"testnet"}`
-	w := postRawJSON(t, r, "/transaction/submit", body)
-
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, 1, notif.notifyN)
-	assert.Equal(t, "transaction_relayed", notif.gotRecord.Type)
 }

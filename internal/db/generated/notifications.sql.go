@@ -18,6 +18,7 @@ const countUnreadNotifications = `-- name: CountUnreadNotifications :one
 SELECT COUNT(*)
 FROM notifications
 WHERE user_id = $1 AND read_at IS NULL
+  AND type NOT IN ('transaction_relayed', 'funding_completed', 'cosign_created', 'cosign_signed', 'cosign_submitted', 'cosign_cancelled')
 `
 
 func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.NullUUID) (int64, error) {
@@ -31,6 +32,7 @@ const countUnreadNotificationsForWallet = `-- name: CountUnreadNotificationsForW
 SELECT COUNT(*)
 FROM notifications
 WHERE wallet_address = $1 AND read_at IS NULL
+  AND type NOT IN ('transaction_relayed', 'funding_completed', 'cosign_created', 'cosign_signed', 'cosign_submitted', 'cosign_cancelled')
 `
 
 func (q *Queries) CountUnreadNotificationsForWallet(ctx context.Context, walletAddress sql.NullString) (int64, error) {
@@ -109,10 +111,12 @@ func (q *Queries) InsertNotificationForWallet(ctx context.Context, arg InsertNot
 }
 
 const listNotificationsForUser = `-- name: ListNotificationsForUser :many
+
 SELECT id, type, title, body, metadata, read_at, created_at
 FROM notifications
 WHERE user_id = $1
   AND ($2::timestamptz IS NULL OR created_at < $2)
+  AND type NOT IN ('transaction_relayed', 'funding_completed', 'cosign_created', 'cosign_signed', 'cosign_submitted', 'cosign_cancelled')
 ORDER BY created_at DESC
 LIMIT $3
 `
@@ -133,6 +137,12 @@ type ListNotificationsForUserRow struct {
 	CreatedAt time.Time             `json:"created_at"`
 }
 
+// The type filter in the list and count queries hides kinds the inbox no
+// longer shows. Money moving belongs to the wallet's own history, and the
+// cosign kinds were only ever recorded for the person who acted.
+// funding_completed is still written, as its dedupe_key keeps its push to one
+// per deposit; the other five are no longer written. Keep the four copies of
+// the list the same.
 // cursor is the created_at of the last row the caller already has; pass NULL
 // for the first page. Keyset pagination, not OFFSET, so paging stays cheap as
 // a user's history grows.
@@ -172,6 +182,7 @@ SELECT id, type, title, body, metadata, read_at, created_at
 FROM notifications
 WHERE wallet_address = $1
   AND ($2::timestamptz IS NULL OR created_at < $2)
+  AND type NOT IN ('transaction_relayed', 'funding_completed', 'cosign_created', 'cosign_signed', 'cosign_submitted', 'cosign_cancelled')
 ORDER BY created_at DESC
 LIMIT $3
 `

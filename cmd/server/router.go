@@ -164,7 +164,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		slog.Warn("BUNDLER_ALLOWED_CONTRACTS not set — the mobile relay will pay fees for any contract")
 	}
 	passkeyCredentialHandler := handler.NewPasskeyCredentialHandler(passkeyCredentialSvc, auditSvc)
-	cosignHandler := handler.NewCosignHandler(cosignSvc, auditSvc, pushTokenSvc, expoNotifier, notificationSvc)
+	cosignHandler := handler.NewCosignHandler(cosignSvc, auditSvc, pushTokenSvc, expoNotifier)
 	wckBundleHandler := handler.NewWCKBundleHandler(wckBundleSvc, auditSvc)
 	pushTokenHandler := handler.NewPushTokenHandler(pushTokenSvc, auditSvc)
 	pushDeviceHandler := handler.NewPushDeviceHandler(pushDeviceSvc, auditSvc)
@@ -355,7 +355,7 @@ func newRouter(cfg *config.Config, pool pinger, sqlDB *sql.DB, redisClient *redi
 		// under RequireAuth — by this point the caller has a deployed smart
 		// account, so a wallet-scope session exists.
 		if webappTransactionSvc != nil {
-			transactionRelayHandler := handler.NewTransactionRelayHandler(webappTransactionSvc, bundlerPolicy, auditSvc, notificationSvc)
+			transactionRelayHandler := handler.NewTransactionRelayHandler(webappTransactionSvc, bundlerPolicy, auditSvc)
 			transaction := v1.Group("/transaction")
 			transaction.Use(middleware.RequireAuth(cfg.JWTSecret), authedLimiter)
 			{
