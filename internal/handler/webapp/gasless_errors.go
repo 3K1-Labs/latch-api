@@ -23,6 +23,9 @@ func failGasless(c *gin.Context, err error) bool {
 	case errors.Is(err, webapp.ErrInsufficientFeeBalance):
 		slog.Warn("gasless forward: insufficient fee balance", "path", c.FullPath(), "err", err)
 		webappx.Fail(c, http.StatusBadRequest, webappx.ErrInsufficientFeeBalance, webapp.ErrInsufficientFeeBalance.Error())
+	case errors.Is(err, webapp.ErrNetworkFeeTooHigh):
+		slog.Warn("gasless forward: network fee too high to price", "path", c.FullPath(), "err", err)
+		webappx.Fail(c, http.StatusServiceUnavailable, webappx.ErrNetworkFeeTooHigh, webapp.ErrNetworkFeeTooHigh.Error())
 	case errors.Is(err, webapp.ErrFeeQuoteStale):
 		slog.Warn("gasless forward: fee quote stale", "path", c.FullPath(), "err", err)
 		webappx.Fail(c, http.StatusConflict, webappx.ErrFeeQuoteStale, webapp.ErrFeeQuoteStale.Error())

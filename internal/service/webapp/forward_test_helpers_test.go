@@ -28,7 +28,10 @@ type fakeGasless struct {
 	rec    service.GaslessRecord
 	err    error
 	quotes map[string]int64 // fee token → max fee; missing → quote error
-	quoted []int64          // resource fees asked for
+	// quoteErrs makes the quote for a fee token fail with this error
+	// instead (e.g. a relayer refusal); it wins over quotes.
+	quoteErrs map[string]error
+	quoted    []int64 // resource fees asked for
 }
 
 func (f *fakeGasless) Submit(_ context.Context, sub service.GaslessSubmission) (service.GaslessRecord, error) {
@@ -49,6 +52,9 @@ func (f *fakeGasless) FeeTokens(context.Context) (service.GaslessFeeConfig, erro
 
 func (f *fakeGasless) Quote(_ context.Context, token string, resourceFee int64) (service.GaslessQuote, error) {
 	f.quoted = append(f.quoted, resourceFee)
+	if err, ok := f.quoteErrs[token]; ok {
+		return service.GaslessQuote{}, err
+	}
 	q := f.quotes
 	if q == nil {
 		q = map[string]int64{fwdXLMSAC: 140_000, fwdUSDCSAC: 50_000}

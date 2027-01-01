@@ -23,6 +23,7 @@ func TestFailGasless(t *testing.T) {
 		status  int
 	}{
 		{"fee balance", fmt.Errorf("build: %w", webapp.ErrInsufficientFeeBalance), true, http.StatusBadRequest},
+		{"fee too high to price", fmt.Errorf("build: %w", webapp.ErrNetworkFeeTooHigh), true, http.StatusServiceUnavailable},
 		{"stale quote", webapp.ErrFeeQuoteStale, true, http.StatusConflict},
 		{"no fee rule", webapp.ErrFeeRuleNotFound, true, http.StatusBadRequest},
 		{"failure limit", service.ErrGaslessTooManyFailures, true, http.StatusTooManyRequests},
